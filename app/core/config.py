@@ -2,13 +2,14 @@
 
 Environment variables use ``__`` as the nested delimiter, e.g.
 ``GRAPHDB__QUERY_ENDPOINT`` -> ``settings.graphdb.query_endpoint``.
-Stage 1 only defines the GraphDB and API groups; other groups (§7) come later.
+Groups so far: GraphDB, Gemini, pipeline, API. Wikidata and direct SPARQL (§7) come later.
 """
 
 from __future__ import annotations
 
 import re
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import BaseModel, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -45,6 +46,57 @@ class GraphDBSettings(BaseModel):
         return value or None
 
 
+LLMRole = Literal["planner", "sparql", "synthesizer"]
+ReasoningEffort = Literal["minimal", "low", "medium", "high", "xhigh"]
+
+
+class GeminiSettings(BaseModel):
+    # Optional at load time so the app (health, GraphDB checks) still starts without a key;
+    # the query pipeline is disabled and /api/v1/query answers 503 until it is set.
+    api_key: SecretStr | None = None
+    model: str = "gemini-3.5-flash-lite"
+    planner_model: str | None = None
+    sparql_model: str | None = None
+    synthesizer_model: str | None = None
+    temperature: float | None = Field(default=None, ge=0, le=2)
+    # Gemini "thinking" depth. None = the model's default. Lower is faster; not every model
+    # supports every level (gemini-3.8-flash rejects "minimal").
+    reasoning_effort: ReasoningEffort | None = None
+    # Per HTTP attempt. The pipeline additionally caps every call by its own time budget.
+    timeout_s: float = Field(default=60, gt=0)
+    max_retries: int = Field(default=2, ge=0)
+
+    @field_validator(
+        "api_key",
+        "planner_model",
+        "sparql_model",
+        "synthesizer_model",
+        "temperature",
+        "reasoning_effort",
+        mode="before",
+    )
+    @classmethod
+    def _blank_is_none(cls, value: object) -> object:
+        # "GEMINI__TEMPERATURE=" in .env means "unset", not an invalid float.
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    def model_for(self, role: LLMRole) -> str:
+        override = {
+            "planner": self.planner_model,
+            "sparql": self.sparql_model,
+            "synthesizer": self.synthesizer_model,
+        }[role]
+        return override or self.model
+
+
+class PipelineSettings(BaseModel):
+    max_fix_retries: int = Field(default=3, ge=0)
+    source_timeout_s: float = Field(default=45, gt=0)
+    max_query_chars: int = Field(default=1000, ge=3)
+
+
 class ApiSettings(BaseModel):
     cors_origins: list[str] = ["http://localhost:5173", "http://localhost:3000"]
 
@@ -59,6 +111,8 @@ class Settings(BaseSettings):
 
     log_level: str = "INFO"
     graphdb: GraphDBSettings = GraphDBSettings()
+    gemini: GeminiSettings = GeminiSettings()
+    pipeline: PipelineSettings = PipelineSettings()
     api: ApiSettings = ApiSettings()
 
 

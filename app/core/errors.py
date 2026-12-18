@@ -27,3 +27,25 @@ class SparqlQueryRejectedError(SparqlError):
         super().__init__(
             f"SPARQL endpoint rejected the query ({status_code}): {body.strip()[:500]}"
         )
+
+
+class InvalidSparqlError(SparqlError):
+    """A query failed the local safety guard: empty, too long, unparsable, an Update, or
+    (for LLM-generated queries) not a SELECT."""
+
+
+class LLMError(Exception):
+    """The language model call failed or returned something unusable."""
+
+
+class AllSourcesFailedError(Exception):
+    """Every knowledge source planned for a question failed."""
+
+    def __init__(self, errors: dict[str, str]) -> None:
+        self.errors = errors
+        detail = "; ".join(f"{name}: {message}" for name, message in errors.items())
+        super().__init__(f"all knowledge sources failed ({detail})")
+
+
+class PipelineUnavailableError(Exception):
+    """The question-answering pipeline was not built at startup (e.g. missing API key)."""

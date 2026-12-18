@@ -1,0 +1,73 @@
+"""Request / response schemas for the public API (§1)."""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+from app.pipeline.models import Answer, Intent, Language
+
+
+class QueryRequest(BaseModel):
+    query: str = Field(
+        min_length=3,
+        description="Natural-language question about UU PDP (max PIPELINE__MAX_QUERY_CHARS).",
+        examples=["Apa saja kewajiban Prosesor Data Pribadi?"],
+    )
+    include_rows: bool = Field(default=True, description="Include raw rows per source.")
+
+
+class ReferenceOut(BaseModel):
+    ref_id: str
+    source: str
+    uri: str
+    label: str | None = None
+
+
+class SourceOut(BaseModel):
+    name: str
+    sparql: str | None = None
+    row_count: int
+    rows: list[dict[str, str]] = Field(default_factory=list)
+    error: str | None = None
+    elapsed_ms: int
+
+
+class QueryResponse(BaseModel):
+    answer: str
+    intent: Intent
+    language: Language
+    references: list[ReferenceOut]
+    sources: list[SourceOut]
+    model: str
+    elapsed_ms: int
+
+    @classmethod
+    def from_answer(cls, answer: Answer, *, model: str, include_rows: bool) -> QueryResponse:
+        return cls(
+            answer=answer.text,
+            intent=answer.plan.intent,
+            language=answer.plan.language,
+            references=[
+                ReferenceOut(ref_id=i.ref_id, source=i.source, uri=i.uri, label=i.label)
+                for i in answer.references
+            ],
+            sources=[
+                SourceOut(
+                    name=r.source,
+                    sparql=r.sparql,
+                    row_count=len(r.rows),
+                    rows=r.rows if include_rows else [],
+                    error=r.error,
+                    elapsed_ms=r.elapsed_ms,
+                )
+                for r in answer.results
+            ],
+            model=model,
+            elapsed_ms=answer.elapsed_ms,
+        )
+
+
+class ErrorResponse(BaseModel):
+    error: str
+    detail: str
+    request_id: str

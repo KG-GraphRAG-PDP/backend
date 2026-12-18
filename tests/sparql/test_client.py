@@ -25,7 +25,7 @@ SELECT_JSON = {
 }
 TURTLE = (
     "<https://example.org/uu/ontology#Hak> "
-    "<http://www.w3.org/2000/01/rdf-schema#label> \"Hak\"@id .\n"
+    '<http://www.w3.org/2000/01/rdf-schema#label> "Hak"@id .\n'
 )
 
 

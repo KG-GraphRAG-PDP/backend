@@ -1,71 +1,223 @@
 # UU PDP GraphRAG API
 
-FastAPI backend for GraphRAG question answering over Indonesian Law No. 27 of 2022 on
-Personal Data Protection (UU PDP). The full design is in `BACKEND_PLAN.md`; the knowledge-graph
-ontology is in `uu_ontology.ttl`.
+A FastAPI backend that answers questions about Indonesian **Law No. 27 of 2022 on Personal
+Data Protection** (*UU PDP*) using GraphRAG: answers are retrieved from a knowledge graph of
+the law, not from the model's memory.
 
-## Stage 1: GraphDB connection layer
+For each question, the service:
 
-Stage 1 covers only the connection to the UU PDP knowledge graph in Ontotext GraphDB and a way
-to check it. There is no LLM, pipeline, Wikidata or direct-SPARQL code yet.
+1. asks Google Gemini to translate the question into a SPARQL query,
+2. runs the query on the UU PDP knowledge graph in **Ontotext GraphDB**,
+3. asks Gemini to write an answer **only from the retrieved rows**, citing each fact
+   (`[G1]`, `[G2]`, …),
+4. returns the answer with its references (article IRIs), the SPARQL that was run and the
+   raw rows.
 
-| Path | Purpose |
-|---|---|
-| `app/core/config.py` | Settings from env / `.env` (`GRAPHDB__*`, `API__*`, `LOG_LEVEL`) |
-| `app/core/errors.py` | `SparqlError`, `SparqlTimeoutError`, `SparqlEndpointError`, `SparqlQueryRejectedError` |
-| `app/sparql/client.py` | `AsyncSparqlClient` (SPARQL 1.1 Protocol over `httpx`) |
-| `app/sparql/results.py` | SPARQL JSON results → `Term` rows |
-| `app/sparql/graphdb.py` | `build_graphdb_client()` and `check_graphdb()` |
-| `app/queries/ontology.rq` | CONSTRUCT that extracts the `uu:` schema |
-| `scripts/check_graphdb.py` | CLI connection report |
+If GraphDB rejects a generated query, the error is sent back to Gemini for a corrected
+query (up to `PIPELINE__MAX_FIX_RETRIES` times). Answers are in the language of the question
+(Indonesian or English) and are legal information, not legal advice.
 
-`check_graphdb()` runs four checks. Each one runs even if another fails:
+The knowledge graph uses the ELI and SKOS vocabularies plus a custom `uu:` ontology
+(`uu_ontology.ttl`). It models chapters, articles (*Pasal*), paragraphs (*ayat*), letters
+(*huruf*), the official elucidation (*Penjelasan*), defined terms, personal-data categories,
+actors and norms (rights, obligations, prohibitions, sanctions, exceptions). The full design
+is in `BACKEND_PLAN.md`.
 
-1. `reachable`: `ASK { ?s ?p ?o }` (the repository answers and is not empty)
-2. `triple_count`: `COUNT(*)` over all triples, explicit plus inferred
-3. `uu_pdp_loaded`: `<https://example.org/uu/data/2022/27> a uu:UndangUndang`
-4. `ontology_schema`: the CONSTRUCT in `app/queries/ontology.rq`, parsed with rdflib
+## Contents
 
-### Setup
+- [Project setup](#project-setup)
+- [API endpoints](#api-endpoints)
+- [Testing the endpoints with curl](#testing-the-endpoints-with-curl)
+- [Running the tests](#running-the-tests)
+- [Project layout](#project-layout)
 
-Requires Python 3.12 or newer.
+## Project setup
+
+### Requirements
+
+- Python 3.11 or newer
+- Ontotext GraphDB with the UU PDP data loaded in a repository (default id: `uu-pdp`)
+- A Google Gemini API key (https://aistudio.google.com/apikey). Without a key the server
+  still starts, but `/api/v1/query` returns `503`.
+
+### 1. Create a virtual environment and install
 
 ```bash
 python -m venv .venv
-.venv\Scripts\activate            # Windows  (source .venv/bin/activate on Linux/macOS)
+
+# Windows (PowerShell)
+.venv\Scripts\Activate.ps1
+# Linux / macOS
+source .venv/bin/activate
+
 pip install -e ".[dev]"
-cp .env.example .env              # then edit GRAPHDB__QUERY_ENDPOINT and credentials
 ```
 
-`GRAPHDB__QUERY_ENDPOINT` must be the read endpoint `http://host:7200/repositories/<id>`.
-Settings validation rejects the `/statements` endpoint. Use a GraphDB user that has only
-Read rights.
+### 2. Configure `.env`
 
-### Check the connection (CLI)
+```bash
+cp .env.example .env        # PowerShell: Copy-Item .env.example .env
+```
+
+Then edit `.env`. The settings you usually need to change:
+
+| Variable | Default | Notes |
+|---|---|---|
+| `GRAPHDB__QUERY_ENDPOINT` | `http://localhost:7200/repositories/uu-pdp` | Must be the read endpoint `.../repositories/<id>`; `/statements` is rejected |
+| `GRAPHDB__USERNAME` / `GRAPHDB__PASSWORD` | empty | Only if GraphDB security is on; use a read-only user |
+| `GEMINI__API_KEY` | empty | **Required** for `/api/v1/query` |
+| `GEMINI__MODEL` | `gemini-3.5-flash-lite` | Model used for SPARQL generation and answers |
+| `GEMINI__REASONING_EFFORT` | empty (model default) | `low` / `medium` / `high`; lower is faster |
+| `PIPELINE__SOURCE_TIMEOUT_S` | `45` | Time limit for SPARQL generation, fixes and GraphDB together |
+| `API__CORS_ORIGINS` | `["http://localhost:5173","http://localhost:3000"]` | Frontend origins allowed by CORS |
+
+`.env.example` lists every variable with a short explanation. `.env` is gitignored, so keep
+your API key there and never commit it.
+
+### 3. Check the GraphDB connection
 
 ```bash
 python -m scripts.check_graphdb
 ```
 
-The CLI prints the endpoint (without credentials) and each check with its value and time in
-milliseconds. It exits with code `0` if all checks pass and `1` otherwise.
+This prints a report of four checks: the repository answers, its triple count, the UU PDP
+law is loaded, and the ontology schema can be read. It exits with code `0` when all pass.
 
-### Run the server
+### 4. Run the server
 
 ```bash
 uvicorn app.main:app --reload
 ```
 
-The app starts and logs the check result even when GraphDB is down.
+The API is then available at http://localhost:8000. Interactive documentation (Swagger UI)
+is at http://localhost:8000/docs.
 
-- `GET /health` runs check 1 only and returns `{"status": "ok"|"degraded", "graphdb": "ok"|"down"}`.
-- `GET /health/graphdb` runs all four checks and returns the full report as JSON.
+The server starts even when GraphDB or Gemini is unavailable. The startup log shows what
+failed, and `/health` reports `degraded`.
 
-### Tests
+## API endpoints
 
-```bash
-pytest                                   # unit + API tests, GraphDB mocked with respx (no network)
-GRAPHDB_INTEGRATION=1 pytest -m integration   # live check against the GraphDB in .env
+| Method | Path | Status | Description |
+|---|---|---|---|
+| `POST` | `/api/v1/query` | Available | Answers a natural-language question about UU PDP with the GraphRAG pipeline. Returns the answer, cited references, and per source the SPARQL that was run and its rows. |
+| `POST` | `/api/v1/sparql` | **Planned** (not implemented yet) | Runs a raw SPARQL query on GraphDB and returns GraphDB's response unchanged. Read-only: SPARQL Update is rejected. Does not use the LLM. |
+| `GET` | `/health` | Available | Quick liveness check: one `ASK` query to GraphDB. Reports `ok` or `degraded`. |
+| `GET` | `/health/graphdb` | Available | Full GraphDB self-check (connectivity, triple count, UU PDP data loaded, ontology schema), with the value and duration of each check. |
+
+### Errors
+
+Errors return a JSON body with the exception name, a detail message and the request id. The
+request id is also in the `X-Request-ID` response header and in the server log.
+
+```json
+{ "error": "AllSourcesFailedError", "detail": "...", "request_id": "42440ca6e8b2" }
 ```
 
-In PowerShell, set the variable first with `$env:GRAPHDB_INTEGRATION=1`, then run `pytest -m integration`.
+| Status | When |
+|---|---|
+| `422` | Invalid request body (for example a `query` shorter than 3 or longer than 1000 characters) |
+| `502` | Gemini failed, or every knowledge source failed (`detail` says which and why) |
+| `503` | The query pipeline is not available (usually `GEMINI__API_KEY` is not set) |
+
+## Testing the endpoints with curl
+
+The examples assume the server runs on `localhost:8000` and use bash syntax (Git Bash, WSL,
+Linux, macOS). Notes for PowerShell are at the end of this section.
+
+### `GET /health`
+
+```bash
+curl http://localhost:8000/health
+```
+
+```json
+{ "status": "ok", "graphdb": "ok" }
+```
+
+`"status": "degraded", "graphdb": "down"` means GraphDB is not reachable or the repository is
+empty.
+
+### `GET /health/graphdb`
+
+```bash
+curl http://localhost:8000/health/graphdb
+```
+
+```json
+{
+  "ok": true,
+  "endpoint": "http://localhost:7200/repositories/uu-pdp",
+  "checks": [
+    { "name": "reachable",       "ok": true, "value": true, "elapsed_ms": 841,  "error": null, "description": "ASK { ?s ?p ?o }" },
+    { "name": "triple_count",    "ok": true, "value": 6196, "elapsed_ms": 847,  "error": null, "description": "SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }" },
+    { "name": "uu_pdp_loaded",   "ok": true, "value": true, "elapsed_ms": 663,  "error": null, "description": "ASK { <https://example.org/uu/data/2022/27> a ... }" },
+    { "name": "ontology_schema", "ok": true, "value": 219,  "elapsed_ms": 1741, "error": null, "description": "CONSTRUCT app/queries/ontology.rq" }
+  ],
+  "elapsed_ms": 1929
+}
+```
+
+A failing check has `"ok": false` and the reason in `"error"`.
+
+### `POST /api/v1/query`
+
+Request body:
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `query` | string, 3–1000 characters | required | The question, in Indonesian or English |
+| `include_rows` | boolean | `true` | Include the raw GraphDB rows in `sources[].rows` |
+
+Question in Indonesian:
+
+```bash
+curl -X POST http://localhost:8000/api/v1/query \
+  -H "Content-Type: application/json" \
+  -d '{"query": "Apa saja kewajiban Prosesor Data Pribadi?"}'
+```
+
+Question in English, without the raw rows:
+
+```bash
+curl -X POST http://localhost:8000/api/v1/query \
+  -H "Content-Type: application/json" \
+  -d '{"query": "What are the specific categories of personal data?", "include_rows": false}'
+```
+
+### `POST /api/v1/sparql`
+
+Not implemented yet; requests currently return `404`.
+
+## Running the tests
+
+```bash
+pytest                                       # unit and API tests; no network, GraphDB and Gemini are mocked
+GRAPHDB_INTEGRATION=1 pytest -m integration  # live tests against the GraphDB (and Gemini) in .env
+```
+
+In PowerShell: `$env:GRAPHDB_INTEGRATION=1; pytest -m integration`.
+
+The integration tests check the GraphDB connection and run every few-shot example query
+against the real data. When `GEMINI__API_KEY` is set, they also send three end-to-end
+questions through `/api/v1/query`, which uses a few Gemini calls each.
+
+## Project layout
+
+```
+app/
+├── main.py                 # create_app(): startup, CORS, routers, error handlers
+├── api/                    # HTTP layer: routes, schemas, error mapping, request-id middleware
+├── core/                   # settings, domain exceptions, logging
+├── pipeline/               # planner -> retriever -> synthesizer -> orchestrator
+├── sources/
+│   ├── base.py             # KnowledgeSource protocol and registry
+│   └── graphdb/            # text-to-SPARQL prompts, fix loop, rows -> context items
+├── llm/                    # Gemini model construction, synthesizer prompt
+├── sparql/                 # SPARQL client, safety guard, result parsing, GraphDB checks
+└── queries/ontology.rq     # CONSTRUCT that extracts the ontology schema for the LLM
+scripts/check_graphdb.py    # CLI connection check
+tests/                      # mirrors app/; tests/integration needs the live services
+```
+
+Dependencies point one way: `api` → `pipeline` → `sources` → `sparql`, with `llm` used by
+`pipeline` and `sources`. Only `app/api/` and `app/main.py` import FastAPI.

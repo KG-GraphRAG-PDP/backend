@@ -7,7 +7,7 @@ name = "uu-pdp-graphrag-api"
 version = "0.1.0"
 description = "GraphRAG question-answering API over UU No. 27/2022 (Personal Data Protection)"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.11"
 dependencies = [
     "fastapi",
     "uvicorn[standard]",
@@ -15,6 +15,8 @@ dependencies = [
     "pydantic-settings",
     "httpx",
     "rdflib",
+    "langchain-core",
+    "langchain-google-genai",
 ]
 
 [project.optional-dependencies]
@@ -41,7 +43,7 @@ markers = [
 
 [tool.ruff]
 line-length = 100
-target-version = "py312"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "ASYNC"]
