@@ -1,0 +1,25 @@
+# Schema of the UU PDP ontology (uu: namespace), as shown to the LLM in later stages.
+# Classes, properties, punned actor/role/category individuals, their labels, comments,
+# hierarchy, domains/ranges and inverses.
+#
+# FROM onto:explicit is a GraphDB pseudo-graph that returns explicit statements only,
+# so inferred triples (rdf:type rdfs:Resource, reflexive subClassOf, ...) do not bloat
+# the schema even though the client sends infer=true.
+PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX owl:  <http://www.w3.org/2002/07/owl#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+PREFIX uu:   <https://example.org/uu/ontology#>
+
+CONSTRUCT { ?s ?p ?o }
+FROM <http://www.ontotext.com/explicit>
+WHERE {
+  VALUES ?p {
+    rdf:type rdfs:label rdfs:comment rdfs:subClassOf rdfs:subPropertyOf
+    rdfs:domain rdfs:range owl:inverseOf owl:disjointWith
+    skos:prefLabel skos:altLabel uu:dapatDiembanOleh
+  }
+  ?s ?p ?o .
+  FILTER(isIRI(?s) && STRSTARTS(STR(?s), STR(uu:)))
+  FILTER(!isBlank(?o))
+}
