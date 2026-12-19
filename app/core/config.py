@@ -94,7 +94,7 @@ class GeminiSettings(BaseModel):
     # Optional at load time so the app (health, GraphDB checks) still starts without a key;
     # the query pipeline is disabled and /api/v1/query answers 503 until it is set.
     api_key: SecretStr | None = None
-    model: str = "gemini-3.5-flash-lite"
+    model: str | None = None
     planner_model: str | None = None
     sparql_model: str | None = None
     synthesizer_model: str | None = None

@@ -19,7 +19,7 @@ from app.core.errors import LLMError
 from app.core.logging import configure_logging
 from app.llm.gemini import build_chat_model
 from app.pipeline.orchestrator import GraphRAGPipeline
-from app.pipeline.planner import GraphDBOnlyPlanner
+from app.pipeline.planner import LLMPlanner
 from app.pipeline.retriever import Retriever
 from app.pipeline.synthesizer import Synthesizer
 from app.sources.base import SourceRegistry
@@ -62,6 +62,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.registry = registry
         await _setup_wikidata(app, settings, registry, wikidata_http, startup_errors)
         try:
+            planner_llm = llm_factory("planner")
             sparql_llm = llm_factory("sparql")
             synthesizer_llm = llm_factory("synthesizer")
         except LLMError as exc:
@@ -84,7 +85,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 startup_errors.append(f"graphdb: {exc}")
                 logger.warning("graphdb source startup failed: %s", exc)
             app.state.pipeline = GraphRAGPipeline(
-                planner=GraphDBOnlyPlanner(),
+                # Built after every source is registered: the prompt lists their descriptions.
+                planner=LLMPlanner(
+                    planner_llm,
+                    sources=registry.descriptions(),
+                    timeout_s=settings.gemini.timeout_s,
+                ),
                 retriever=Retriever(registry, timeout_s=settings.pipeline.source_timeout_s),
                 synthesizer=Synthesizer(synthesizer_llm, timeout_s=settings.gemini.timeout_s),
                 registry=registry,

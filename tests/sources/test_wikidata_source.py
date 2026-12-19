@@ -140,7 +140,7 @@ def test_card_item_values_and_qualifiers():
     signatory = by_prop["P1891"][0]
     assert signatory.text == "penanda tangan: Joko Widodo (Q3318231) (pada waktu: 2022-10-17)"
     assert signatory.uri == "http://www.wikidata.org/entity/Q3318231"  # the value's item
-    assert signatory.label == "Wikidata: penanda tangan"
+    assert signatory.label == "penanda tangan"
     assert signatory.data["P585"] == "2022-10-17"
 
     effective = by_prop["P7588"][0]

@@ -8,8 +8,10 @@ from typing import Any
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.runnables import RunnableLambda
 from pydantic import Field
 
+from app.llm.gemini import message_text
 from app.pipeline.models import ContextItem, SourceResult, SourceTask
 
 
@@ -39,6 +41,23 @@ class ScriptedChatModel(BaseChatModel):
         message = reply if isinstance(reply, AIMessage) else AIMessage(content=reply)
         return ChatResult(generations=[ChatGeneration(message=message)])
 
+    def with_structured_output(self, schema, *, include_raw: bool = False, **kwargs):
+        """Like Gemini's json_schema mode: the scripted reply is the JSON text to parse."""
+
+        def parse(message):
+            parsed, error = None, None
+            try:
+                parsed = schema.model_validate_json(message_text(message))
+            except Exception as exc:  # noqa: BLE001
+                error = exc
+            if include_raw:
+                return {"raw": message, "parsed": parsed, "parsing_error": error}
+            if error:
+                raise error
+            return parsed
+
+        return self | RunnableLambda(parse)
+
     def prompt_text(self, call: int = -1) -> str:
         return "\n".join(str(m.content) for m in self.calls[call])
 
@@ -58,6 +77,7 @@ class FakeSource:
     ) -> None:
         self.name = name
         self.ref_prefix = ref_prefix
+        self.display_name = f"Fake {name}"
         self.description = f"fake {name}"
         self._items = items or []
         self._error = error

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from urllib.parse import parse_qs
 
 import httpx
@@ -43,12 +44,27 @@ def gdb():
         yield mock
 
 
-def app_with_llms(sparql: list, synthesizer: list):
+def plan_json(intent: str, language: str, *tasks: tuple[str, str]) -> str:
+    return json.dumps(
+        {
+            "intent": intent,
+            "language": language,
+            "tasks": [{"source": s, "sub_question": q} for s, q in tasks],
+        }
+    )
+
+
+GRAPHDB_PLAN = plan_json("norm_lookup", "id", ("graphdb", QUESTION))
+
+
+def app_with_llms(sparql: list, synthesizer: list, planner: list | None = None, settings=None):
     llms = {
+        "planner": ScriptedChatModel(responses=planner if planner is not None else [GRAPHDB_PLAN]),
         "sparql": ScriptedChatModel(responses=sparql),
         "synthesizer": ScriptedChatModel(responses=synthesizer),
     }
-    return create_app(make_settings(), llm_factory=lambda role: llms[role]), llms
+    settings = settings or make_settings()
+    return create_app(settings, llm_factory=lambda role: llms[role]), llms
 
 
 def test_query_end_to_end(gdb):
@@ -60,7 +76,13 @@ def test_query_end_to_end(gdb):
 
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["answer"].endswith("[G1].")
+    assert body["answer"] == (
+        "Prosesor Data Pribadi wajib memproses sesuai perintah Pengendali [G1].\n\n"
+        "**Referensi**\n"
+        "UU PDP knowledge graph (GraphDB):\n"
+        "- [G1] Kewajiban — Pasal 51 ayat (1) — "
+        "https://example.org/uu/data/2022/27/pasal/51/ayat/1"
+    )
     assert body["intent"] == "norm_lookup"
     assert body["language"] == "id"
     assert body["model"] == make_settings().gemini.model
@@ -79,6 +101,52 @@ def test_query_end_to_end(gdb):
     assert source["sparql"].rstrip().endswith("LIMIT 100")
     assert response.headers["x-request-id"]
     assert QUESTION in llms["sparql"].prompt_text()
+    assert QUESTION in llms["planner"].prompt_text()
+
+
+def test_mixed_question_uses_graphdb_and_wikidata(gdb):
+    from app.core.config import WikidataSettings
+    from tests.sources.test_wikidata_source import USER_AGENT, WDQS, wdqs_ok
+
+    wdqs = gdb.post(WDQS).mock(side_effect=wdqs_ok)
+    settings = make_settings()
+    settings.wikidata = WikidataSettings(endpoint=WDQS, user_agent=USER_AGENT)
+    question = "Siapa yang menandatangani UU PDP dan apa kewajiban Prosesor Data Pribadi?"
+    plan = plan_json(
+        "mixed",
+        "id",
+        ("graphdb", "Apa saja kewajiban Prosesor Data Pribadi?"),
+        ("wikidata", "Siapa penanda tangan UU PDP?"),
+    )
+    app, llms = app_with_llms(
+        [VALID],
+        ["UU PDP ditandatangani oleh Joko Widodo [W8]. Prosesor wajib ... [G1]."],
+        planner=[plan],
+        settings=settings,
+    )
+    with TestClient(app) as client:
+        body = client.post("/api/v1/query", json={"query": question}).json()
+
+    assert body["intent"] == "mixed"
+    assert [s["name"] for s in body["sources"]] == ["graphdb", "wikidata"]
+    assert all(s["error"] is None for s in body["sources"])
+    assert [(r["ref_id"], r["source"]) for r in body["references"]] == [
+        ("W8", "wikidata"),
+        ("G1", "graphdb"),
+    ]
+    assert body["references"][0]["uri"] == "http://www.wikidata.org/entity/Q3318231"
+    assert body["answer"].endswith(
+        "**Referensi**\n"
+        "Wikidata:\n"
+        "- [W8] penanda tangan — http://www.wikidata.org/entity/Q3318231\n"
+        "UU PDP knowledge graph (GraphDB):\n"
+        "- [G1] Kewajiban — Pasal 51 ayat (1) — "
+        "https://example.org/uu/data/2022/27/pasal/51/ayat/1"
+    )
+    synthesis_prompt = llms["synthesizer"].prompt_text()
+    assert "[W8] <http://www.wikidata.org/entity/Q3318231> penanda tangan" in synthesis_prompt
+    assert "Apa saja kewajiban Prosesor Data Pribadi?" in llms["sparql"].prompt_text()
+    assert wdqs.call_count == 2  # card fetched once at startup, then served from cache
 
 
 def test_include_rows_false(gdb):

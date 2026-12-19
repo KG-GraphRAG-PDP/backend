@@ -46,6 +46,7 @@ DESCRIPTION = (
 class GraphDBSource:
     name = "graphdb"
     ref_prefix = "G"
+    display_name = "UU PDP knowledge graph (GraphDB)"
     description = DESCRIPTION
 
     def __init__(

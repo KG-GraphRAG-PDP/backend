@@ -11,6 +11,7 @@ from app.pipeline.models import SourceResult, SourceTask
 class KnowledgeSource(Protocol):
     name: str  # "graphdb" | "wikidata"
     ref_prefix: str  # "G" | "W" -> citation ids G1, G2, W1 ...
+    display_name: str  # shown to users in the answer's reference list
     description: str  # one paragraph, injected into the planner prompt
 
     async def startup(self) -> None: ...
@@ -44,6 +45,10 @@ class SourceRegistry:
 
     def names(self) -> list[str]:
         return list(self._sources)
+
+    def display_name(self, name: str) -> str:
+        source = self._sources.get(name)
+        return getattr(source, "display_name", None) or name
 
     def descriptions(self) -> str:
         return "\n".join(f"- {s.name}: {s.description}" for s in self._sources.values())

@@ -6,15 +6,22 @@ the law, not from the model's memory.
 
 For each question, the service:
 
-1. asks Google Gemini to translate the question into a SPARQL query,
-2. runs the query on the UU PDP knowledge graph in **Ontotext GraphDB**,
-3. asks Gemini to write an answer **only from the retrieved rows**, citing each fact
-   (`[G1]`, `[G2]`, …),
-4. returns the answer with its references (article IRIs), the SPARQL that was run and the
-   raw rows.
+1. **plans**: one Gemini call detects the intent and language and decides which data source
+   answers which part of the question: the UU PDP knowledge graph in **Ontotext GraphDB**
+   (the law's content), **Wikidata** (metadata about the law as a document), or both.
+   Questions not about UU PDP are answered with a polite refusal, without retrieval;
+2. **retrieves** from the chosen sources **in parallel**:
+   - GraphDB: Gemini translates the sub-question into SPARQL, which runs on GraphDB. If
+     GraphDB rejects it, the error goes back to Gemini for a corrected query (up to
+     `PIPELINE__MAX_FIX_RETRIES` times);
+   - Wikidata: a cached "entity card" of the law (no LLM call);
+3. **answers**: Gemini writes the answer **only from the retrieved items**, citing each fact
+   (`[G1]` for GraphDB, `[W1]` for Wikidata);
+4. returns the answer, ending with a reference list grouped by data source, plus the
+   SPARQL that was run and the raw rows per source.
 
-If GraphDB rejects a generated query, the error is sent back to Gemini for a corrected
-query (up to `PIPELINE__MAX_FIX_RETRIES` times). Answers are in the language of the question
+A typical question costs 3 Gemini calls (planner, SPARQL, answer), plus one per SPARQL fix.
+If one source fails, the answer is built from the other. Answers are in the language of the question
 (Indonesian or English) and are legal information, not legal advice.
 
 A second source, **Wikidata**, provides metadata about the law as a document (item
@@ -22,7 +29,6 @@ A second source, **Wikidata**, provides metadata about the law as a document (it
 promulgation and effective dates, jurisdiction, and links to the official text and PDFs. It
 uses two fixed queries (no LLM). The result, an "entity card", is cached for
 `WIKIDATA__CACHE_TTL_S`. If a refresh fails, the last good card is served with a warning.
-Questions are not routed to Wikidata yet: that comes with the LLM planner.
 
 The knowledge graph uses the ELI and SKOS vocabularies plus a custom `uu:` ontology
 (`uu_ontology.ttl`). It models chapters, articles (*Pasal*), paragraphs (*ayat*), letters
@@ -75,7 +81,7 @@ Then edit `.env`. The settings you usually need to change:
 | `WIKIDATA__USER_AGENT` | empty | **Required** for the Wikidata source: a name with contact info, e.g. `UU-PDP-GraphRAG/0.2 (contact: you@example.com)`. Empty disables the source |
 | `WIKIDATA__CACHE_TTL_S` | `21600` | How long the Wikidata card stays fresh (6 hours) |
 | `GEMINI__API_KEY` | empty | **Required** for `/api/v1/query` |
-| `GEMINI__MODEL` | `gemini-3.5-flash-lite` | Model used for SPARQL generation and answers |
+| `GEMINI__MODEL` | `gemini-3.5-flash-lite` | Model for planning, SPARQL generation and answers (`GEMINI__PLANNER_MODEL` etc. override it per step) |
 | `GEMINI__REASONING_EFFORT` | empty (model default) | `low` / `medium` / `high`; lower is faster |
 | `PIPELINE__SOURCE_TIMEOUT_S` | `45` | Time limit for SPARQL generation, fixes and GraphDB together |
 | `API__CORS_ORIGINS` | `["http://localhost:5173","http://localhost:3000"]` | Frontend origins allowed by CORS |
@@ -189,11 +195,27 @@ Request body:
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `query` | string, 3–1000 characters | required | The question, in Indonesian or English |
-| `include_rows` | boolean | `true` | Include the raw GraphDB rows in `sources[].rows` |
+| `include_rows` | boolean | `true` | Include the raw rows of each source in `sources[].rows` |
 
 Each entry in the response's `sources` list has an `error` (that source failed) and a
 `warning` (it answered with a caveat, e.g. Wikidata served its last good card because a
 refresh failed).
+
+The `answer` ends with the cited references, grouped by data source. The same items are in
+the `references` array, for clients that render them separately:
+
+```text
+UU PDP diundangkan pada tanggal 17 Oktober 2022 [G1] dan ditandatangani oleh Joko Widodo [W8].
+...
+
+**Referensi**
+UU PDP knowledge graph (GraphDB):
+- [G1] Undang-Undang Nomor 27 Tahun 2022 tentang Pelindungan Data Pribadi — https://example.org/uu/data/2022/27
+Wikidata:
+- [W8] penanda tangan — http://www.wikidata.org/entity/Q3318231
+```
+
+The heading is `Referensi` for Indonesian questions and `References` for English ones.
 
 Question in Indonesian:
 
@@ -209,6 +231,15 @@ Question in English, without the raw rows:
 curl -X POST http://localhost:8000/api/v1/query \
   -H "Content-Type: application/json" \
   -d '{"query": "What are the specific categories of personal data?", "include_rows": false}'
+```
+
+A question for both GraphDB and Wikidata (needs `WIKIDATA__USER_AGENT`). The response has
+`"intent": "mixed"` and one entry per source in `sources`:
+
+```bash
+curl -X POST http://localhost:8000/api/v1/query \
+  -H "Content-Type: application/json" \
+  -d '{"query": "When did UU PDP take effect and what must a controller do after a data breach?"}'
 ```
 
 ### `POST /api/v1/sparql`
@@ -265,7 +296,8 @@ The Wikidata unit tests use real Wikidata responses recorded in `tests/sources/f
 
 The integration tests check the GraphDB connection and run every few-shot example query
 against the real data. When `GEMINI__API_KEY` is set, they also send three end-to-end
-questions through `/api/v1/query`, which uses a few Gemini calls each.
+questions through `/api/v1/query` (plus a mixed GraphDB + Wikidata question when
+`WIKIDATA__USER_AGENT` is set, and an out-of-scope one), which uses a few Gemini calls each.
 
 ## Project layout
 

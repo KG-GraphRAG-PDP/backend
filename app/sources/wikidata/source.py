@@ -162,7 +162,7 @@ def build_card_items(
             ContextItem(
                 source="wikidata",
                 uri=value.value if _entity_id(value.value) else entity_iri,
-                label=f"Wikidata: {s['property_label']}",
+                label=s["property_label"],
                 text=text,
                 data=data,
             )
@@ -181,7 +181,7 @@ def build_card_items(
             ContextItem(
                 source="wikidata",
                 uri=entity_iri,
-                label="Wikidata: labels, aliases and sitelinks",
+                label="labels, aliases and sitelinks",
                 text="; ".join(f"{k}: {' | '.join(sorted(names[k]))}" for k in ordered_keys),
                 data={"entity": entity, **{k: " | ".join(sorted(names[k])) for k in ordered_keys}},
             )
@@ -195,6 +195,7 @@ def build_card_items(
 class WikidataSource:
     name = "wikidata"
     ref_prefix = "W"
+    display_name = "Wikidata"
     description = DESCRIPTION
 
     def __init__(

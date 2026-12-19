@@ -46,7 +46,7 @@ def test_live_query(client, question, expected_iri_part):
     response = client.post("/api/v1/query", json={"query": question})
     assert response.status_code == 200, response.text
     body = response.json()
-    source = body["sources"][0]
+    source = next(s for s in body["sources"] if s["name"] == "graphdb")
     assert source["error"] is None, source
     assert source["row_count"] > 0, source["sparql"]
     assert body["references"], body["answer"]
@@ -54,3 +54,25 @@ def test_live_query(client, question, expected_iri_part):
         value for row in source["rows"] for value in row.values()
     ]
     assert any(expected_iri_part in uri for uri in uris), (source["sparql"], uris[:20])
+
+
+def test_live_mixed_question_uses_both_sources(client):
+    if not get_settings().wikidata.user_agent:
+        pytest.skip("WIKIDATA__USER_AGENT is not set in .env")
+    question = "Kapan UU PDP diundangkan dan siapa yang menandatanganinya?"
+    response = client.post("/api/v1/query", json={"query": question, "include_rows": False})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert "wikidata" in {s["name"] for s in body["sources"]}, body["sources"]
+    assert all(s["error"] is None for s in body["sources"]), body["sources"]
+    assert any(ref["source"] == "wikidata" for ref in body["references"]), body["answer"]
+    assert "Joko Widodo" in body["answer"]
+    assert "**Referensi**" in body["answer"] and "Wikidata:" in body["answer"]
+
+
+def test_live_out_of_scope(client):
+    response = client.post("/api/v1/query", json={"query": "Bagaimana cara membuat nasi goreng?"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["intent"] == "out_of_scope"
+    assert body["sources"] == [] and body["references"] == []

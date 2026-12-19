@@ -14,6 +14,34 @@ from app.sources.base import SourceRegistry
 
 logger = logging.getLogger(__name__)
 
+REFERENCES_HEADING = {"id": "Referensi", "en": "References"}
+MAX_LABEL_CHARS = 120
+
+
+def format_references(
+    references: list[ContextItem], registry: SourceRegistry, language: str
+) -> str:
+    """The cited items as a reference list grouped by data source, in citation order."""
+    if not references:
+        return ""
+    by_source: dict[str, list[ContextItem]] = {}
+    for item in references:
+        by_source.setdefault(item.source, []).append(item)
+    lines = [f"**{REFERENCES_HEADING.get(language, 'References')}**"]
+    for source, items in by_source.items():
+        lines.append(f"{registry.display_name(source)}:")
+        for item in items:
+            label = " ".join((item.label or "").split())
+            if len(label) > MAX_LABEL_CHARS:
+                label = label[: MAX_LABEL_CHARS - 1].rstrip() + "…"
+            lines.append(
+                f"- [{item.ref_id}] {label} — {item.uri}"
+                if label
+                else f"- [{item.ref_id}] {item.uri}"
+            )
+    return "\n".join(lines)
+
+
 OUT_OF_SCOPE = {
     "id": (
         "Maaf, pertanyaan tersebut berada di luar cakupan layanan ini. Layanan ini hanya "
@@ -68,6 +96,9 @@ class GraphRAGPipeline:
         text, cited = await self.synthesizer.answer(question, plan, results)
         by_id = {item.ref_id: item for result in results for item in result.items}
         references = [by_id[ref_id] for ref_id in cited if ref_id in by_id]
+        reference_list = format_references(references, self.registry, plan.language)
+        if reference_list:
+            text = f"{text.rstrip()}\n\n{reference_list}"
         return self._answer(text, plan, results, references, started)
 
     @staticmethod

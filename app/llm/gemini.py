@@ -6,16 +6,19 @@ import asyncio
 import logging
 import time
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, TypeVar
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
+from pydantic import BaseModel, ValidationError
 
 from app.core.config import LLMRole, Settings
 from app.core.errors import LLMError
 
 logger = logging.getLogger(__name__)
+
+ModelT = TypeVar("ModelT", bound=BaseModel)
 
 
 def build_chat_model(settings: Settings, role: LLMRole) -> ChatGoogleGenerativeAI:
@@ -86,3 +89,54 @@ async def ainvoke_text(
     if not text:
         raise LLMError(f"{purpose}: {model} returned an empty response")
     return text
+
+
+async def ainvoke_structured(
+    llm: BaseChatModel,
+    schema: type[ModelT],
+    messages: Sequence[BaseMessage],
+    *,
+    purpose: str,
+    timeout_s: float | None = None,
+) -> tuple[ModelT | None, str | None]:
+    """Call the model with structured output (Gemini: native JSON schema).
+
+    Returns ``(parsed, None)``, or ``(None, reason)`` when the model answered but the output
+    does not fit ``schema``, so callers can fall back. A failed call raises ``LLMError``.
+    """
+    model = getattr(llm, "model", None) or getattr(llm, "_llm_type", "model")
+    try:
+        structured = llm.with_structured_output(schema, include_raw=True)
+    except NotImplementedError as exc:
+        raise LLMError(f"{purpose}: {model} does not support structured output") from exc
+    started = time.perf_counter()
+    try:
+        output = await asyncio.wait_for(structured.ainvoke(list(messages)), timeout=timeout_s)
+    except TimeoutError as exc:
+        raise LLMError(
+            f"{purpose}: {model} did not respond within {timeout_s:.0f}s "
+            "(the model may be overloaded; try again or set GEMINI__REASONING_EFFORT=low)"
+        ) from exc
+    except Exception as exc:  # noqa: BLE001 - provider SDKs raise many unrelated types
+        raise LLMError(f"{purpose}: {model}: {type(exc).__name__}: {exc}") from exc
+    raw = output.get("raw") if isinstance(output, dict) else None
+    usage = getattr(raw, "usage_metadata", None) or {}
+    logger.info(
+        "LLM %s (%s) answered in %.0f ms, tokens in=%s out=%s",
+        purpose,
+        model,
+        (time.perf_counter() - started) * 1000,
+        usage.get("input_tokens"),
+        usage.get("output_tokens"),
+    )
+    parsed = output.get("parsed") if isinstance(output, dict) else output
+    if isinstance(parsed, schema):
+        return parsed, None
+    error = output.get("parsing_error") if isinstance(output, dict) else None
+    if isinstance(parsed, dict):  # some providers return a dict; validate it ourselves
+        try:
+            return schema.model_validate(parsed), None
+        except ValidationError as exc:
+            error = exc
+    reason = f"{type(error).__name__}: {error}" if error else "no structured output"
+    return None, reason[:500]

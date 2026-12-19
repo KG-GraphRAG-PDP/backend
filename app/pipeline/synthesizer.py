@@ -10,7 +10,9 @@ from app.llm.gemini import ainvoke_text
 from app.llm.prompts import SYNTHESIZER_PROMPT
 from app.pipeline.models import QueryPlan, SourceResult
 
-CITATION_RE = re.compile(r"\[([A-Z]\d+)\]")
+REF_ID = r"[A-Z]\d+"
+# "[G1]" or a group such as "[G1, G2]" / "[G1; W3]" (models sometimes merge citations).
+CITATION_RE = re.compile(rf"\[\s*({REF_ID}(?:\s*[,;]\s*{REF_ID})*)\s*\]")
 
 NOT_FOUND = {
     "id": (
@@ -52,19 +54,26 @@ def format_source_notes(results: list[SourceResult]) -> str:
 
 
 def extract_citations(text: str, known: set[str]) -> tuple[str, list[str]]:
-    """Remove unknown ``[X9]`` markers; return the text and known ids in first-cited order."""
+    """Remove unknown ids from ``[X9]`` / ``[X1, X2]`` markers; return the text and the known
+    ids in first-cited order."""
     cited: list[str] = []
+    removed = False
 
     def keep_known(match: re.Match[str]) -> str:
-        ref_id = match.group(1)
-        if ref_id not in known:
+        nonlocal removed
+        ids = re.findall(REF_ID, match.group(1))
+        kept = [ref_id for ref_id in ids if ref_id in known]
+        if len(kept) < len(ids):
+            removed = True
+        for ref_id in kept:
+            if ref_id not in cited:
+                cited.append(ref_id)
+        if not kept:
             return ""
-        if ref_id not in cited:
-            cited.append(ref_id)
-        return match.group(0)
+        return match.group(0) if len(kept) == len(ids) else f"[{', '.join(kept)}]"
 
     cleaned = CITATION_RE.sub(keep_known, text)
-    if len(cited) < len(set(CITATION_RE.findall(text))):  # something was removed: tidy spaces
+    if removed:  # tidy the spaces left behind
         cleaned = re.sub(r"(?<![ \t])[ \t]+(?=[.,;:])", "", cleaned)  # "text [X9]." -> "text."
         cleaned = re.sub(r"(?<=\S)[ \t]{2,}(?=\S)", " ", cleaned)  # inner gaps, not indents
     return cleaned, cited
