@@ -13,7 +13,7 @@ from langchain_core.language_models import BaseChatModel
 
 from app.api.error_handlers import register_error_handlers
 from app.api.middleware import RequestIdMiddleware
-from app.api.routers import health, query, sparql
+from app.api.routers import entities, health, query, sparql
 from app.core.config import LLMRole, Settings, get_settings
 from app.core.errors import LLMError
 from app.core.logging import configure_logging
@@ -27,10 +27,13 @@ from app.sources.graphdb import GraphDBSource
 from app.sources.graphdb.connection import (
     build_graphdb_client,
     check_graphdb,
+    linked_wikidata_entity,
     load_ontology_query,
     log_status,
 )
+from app.sources.graphdb.explorer import GraphDBExplorer
 from app.sources.wikidata import WikidataSource, build_wikidata_client
+from app.sparql.client import AsyncSparqlClient
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +55,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         client = build_graphdb_client(settings, http)
         app.state.graphdb_client = client
+        app.state.explorer = GraphDBExplorer(client)  # fixed queries only: no LLM needed
         app.state.ontology_query = load_ontology_query()
         # check_graphdb never raises for endpoint problems: the app starts even if GraphDB is down.
         status = await check_graphdb(client, app.state.ontology_query)
@@ -60,7 +64,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         registry = SourceRegistry()
         app.state.registry = registry
-        await _setup_wikidata(app, settings, registry, wikidata_http, startup_errors)
+        await _setup_wikidata(app, settings, registry, wikidata_http, startup_errors, client)
         try:
             planner_llm = llm_factory("planner")
             sparql_llm = llm_factory("sparql")
@@ -107,8 +111,13 @@ async def _setup_wikidata(
     registry: SourceRegistry,
     http: httpx.AsyncClient,
     startup_errors: list[str],
+    graphdb_client: AsyncSparqlClient,
 ) -> None:
-    """Register the Wikidata source. It needs no LLM; a failed first fetch is only logged."""
+    """Register the Wikidata source. It needs no LLM; a failed first fetch is only logged.
+
+    The item id comes from the law's skos:exactMatch link in GraphDB when there is one,
+    otherwise from WIKIDATA__ENTITY.
+    """
     try:
         client = build_wikidata_client(settings, http)
     except ValueError as exc:
@@ -116,9 +125,23 @@ async def _setup_wikidata(
         logger.warning("wikidata source disabled: %s", exc)
         return
     cfg = settings.wikidata
+    entity = await linked_wikidata_entity(graphdb_client)
+    if entity is None:
+        entity = cfg.entity
+        logger.info("wikidata: using WIKIDATA__ENTITY=%s", entity)
+    elif entity != cfg.entity:
+        logger.warning(
+            "wikidata: GraphDB links the law to %s, which differs from WIKIDATA__ENTITY=%s; "
+            "using %s",
+            entity,
+            cfg.entity,
+            entity,
+        )
+    else:
+        logger.info("wikidata: using %s (linked from GraphDB)", entity)
     source = WikidataSource(
         client,
-        entity=cfg.entity,
+        entity=entity,
         cache_ttl_s=cfg.cache_ttl_s,
         retry_after_s=cfg.retry_after_s,
     )
@@ -153,6 +176,7 @@ def create_app(
     register_error_handlers(app)
     app.include_router(health.router)
     app.include_router(query.router)
+    app.include_router(entities.router)
     if settings.api.direct_sparql_enabled:  # disabled -> the route does not exist (404)
         app.include_router(sparql.router)
     return app

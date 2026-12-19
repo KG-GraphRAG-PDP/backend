@@ -60,13 +60,16 @@ class AsyncSparqlClient:
         """Endpoint URL without credentials."""
         return redact_url(self.endpoint)
 
-    async def raw(self, query: str, accept: str) -> httpx.Response:
+    async def raw(
+        self, query: str, accept: str, *, params: dict[str, str] | None = None
+    ) -> httpx.Response:
         """POST the query as form data and return the response without checking its status.
 
+        ``params`` are sent along with the query and override the client's ``extra_params``.
         Transport problems are still mapped: timeout -> ``SparqlTimeoutError``,
         any other transport failure -> ``SparqlEndpointError``.
         """
-        data = {"query": query, **self._extra_params}
+        data = {"query": query, **self._extra_params, **(params or {})}
         headers = {**self._headers, "Accept": accept}
         started = time.perf_counter()
         try:
@@ -94,8 +97,11 @@ class AsyncSparqlClient:
         )
         return response
 
-    async def select(self, query: str) -> list[dict[str, Term]]:
-        payload = await self._json(query)
+    async def select(self, query: str, *, infer: bool | None = None) -> list[dict[str, Term]]:
+        """Run a SELECT. ``infer`` overrides the endpoint's default ``infer`` parameter for this
+        call (GraphDB: ``False`` = only explicitly stated triples); ``None`` keeps the default."""
+        params = None if infer is None else {"infer": "true" if infer else "false"}
+        payload = await self._json(query, params=params)
         try:
             return parse_select_json(payload)
         except ValueError as exc:
@@ -113,8 +119,8 @@ class AsyncSparqlClient:
         self.raise_for_status(response)
         return response.text
 
-    async def _json(self, query: str) -> dict:
-        response = await self.raw(query, SPARQL_JSON)
+    async def _json(self, query: str, *, params: dict[str, str] | None = None) -> dict:
+        response = await self.raw(query, SPARQL_JSON, params=params)
         self.raise_for_status(response)
         try:
             return response.json()

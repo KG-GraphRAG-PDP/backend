@@ -1,0 +1,72 @@
+# Saved manual-test requests (VS Code REST Client / JetBrains HTTP client).
+# Start the server first:  uvicorn app.main:app --reload
+
+@base = http://localhost:8000
+
+### Health
+GET {{base}}/health
+
+### Full GraphDB self-check
+GET {{base}}/health/graphdb
+
+### Question (GraphDB only)
+POST {{base}}/api/v1/query
+Content-Type: application/json
+
+{ "query": "Apa saja kewajiban Prosesor Data Pribadi?" }
+
+### Question (GraphDB + Wikidata)
+POST {{base}}/api/v1/query
+Content-Type: application/json
+
+{ "query": "Kapan UU PDP diundangkan dan siapa yang menandatanganinya?", "include_rows": false }
+
+### Deadline (uses uu:tenggatJam)
+POST {{base}}/api/v1/query
+Content-Type: application/json
+
+{ "query": "Berapa batas waktu pemberitahuan jika terjadi kegagalan Pelindungan Data Pribadi?" }
+
+### Exceptions on specific letters (uu:has_exception on huruf)
+POST {{base}}/api/v1/query
+Content-Type: application/json
+
+{ "query": "Apa pengecualian terhadap kewajiban dalam Pasal 43?" }
+
+### Out of scope
+POST {{base}}/api/v1/query
+Content-Type: application/json
+
+{ "query": "Bagaimana cara membuat nasi goreng?" }
+
+### Direct SPARQL
+POST {{base}}/api/v1/sparql
+Content-Type: application/sparql-query
+
+PREFIX uu: <https://example.org/uu/ontology#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?norma ?label ?jam WHERE { ?norma uu:tenggatJam ?jam ; rdfs:label ?label }
+
+### Entity list (first page; 676 entities in total)
+GET {{base}}/api/v1/entities
+
+### Entity list: label search
+GET {{base}}/api/v1/entities?q=pengendali
+
+### Entity list: one class, second page of 20
+GET {{base}}/api/v1/entities?type=uu:Kewajiban&limit=20&offset=20
+
+### Entity detail (URL-encoded IRI)
+GET {{base}}/api/v1/entities/detail?uri=https%3A%2F%2Fexample.org%2Fuu%2Fdata%2F2022%2F27%2Fpasal%2F46%2Fayat%2F1
+
+### Entity detail: prefixed name, with inferred triples
+GET {{base}}/api/v1/entities/detail?uri=doc:pasal/46/ayat/1&inferred=true
+
+### Entity detail: an IRI with a "#" fragment must be encoded (%23)
+GET {{base}}/api/v1/entities/detail?uri=https%3A%2F%2Fexample.org%2Fuu%2Fontology%23PengendaliDataPribadi
+
+### Entity detail: unknown entity -> 404
+GET {{base}}/api/v1/entities/detail?uri=doc:pasal/999
+
+### Entity detail: invalid identifier -> 400
+GET {{base}}/api/v1/entities/detail?uri=javascript:alert(1)

@@ -79,9 +79,27 @@ def test_reasoning_effort_setting(monkeypatch):
     cfg = Settings(_env_file=None)
     assert cfg.gemini.reasoning_effort == "low"
     model = build_chat_model(
-        Settings(_env_file=None, gemini=GeminiSettings(api_key="x-key", reasoning_effort="low")),
+        Settings(
+            _env_file=None,
+            gemini=GeminiSettings(api_key="x-key", model="m", reasoning_effort="low"),
+        ),
         "sparql",
     )
     assert model.reasoning_effort == "low"
     monkeypatch.setenv("GEMINI__REASONING_EFFORT", "")
     assert Settings(_env_file=None).gemini.reasoning_effort is None
+
+
+def test_missing_model_is_an_llm_error():
+    settings = Settings(_env_file=None, gemini=GeminiSettings(api_key="x-key"))
+    with pytest.raises(LLMError, match="GEMINI__MODEL is not set"):
+        build_chat_model(settings, "planner")
+
+
+def test_role_model_override_without_default_model():
+    settings = Settings(
+        _env_file=None, gemini=GeminiSettings(api_key="x-key", planner_model="planner-m")
+    )
+    assert build_chat_model(settings, "planner").model.endswith("planner-m")
+    with pytest.raises(LLMError, match="sparql step"):
+        build_chat_model(settings, "sparql")

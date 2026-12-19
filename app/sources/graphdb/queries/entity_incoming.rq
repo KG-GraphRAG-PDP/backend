@@ -1,0 +1,11 @@
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+SELECT ?s (SAMPLE(?sl) AS ?sLabel) ?p (SAMPLE(?pl) AS ?pLabel)
+WHERE {
+  ?s ?p #URI# .
+  OPTIONAL { ?s rdfs:label|skos:prefLabel ?sl }
+  OPTIONAL { ?p rdfs:label ?pl }
+}
+GROUP BY ?s ?p
+ORDER BY ?p ?s
+LIMIT 501

@@ -10,7 +10,9 @@ from app.sources.graphdb.connection import (
     ASK_NONEMPTY,
     ASK_UU_PDP,
     COUNT_TRIPLES,
+    LINKED_WIKIDATA_QUERY,
     check_graphdb,
+    linked_wikidata_entity,
     load_ontology_query,
 )
 from tests.conftest import ENDPOINT
@@ -41,6 +43,7 @@ def fake_graphdb(
     count: int = 12345,
     uu_loaded: bool = True,
     ontology: httpx.Response | None = None,
+    wikidata_link: str | None = None,
 ):
     """respx side effect that answers each check's query like GraphDB would."""
 
@@ -52,6 +55,11 @@ def fake_graphdb(
             return httpx.Response(200, json=count_json(count))
         if query == ASK_UU_PDP:
             return httpx.Response(200, json={"head": {}, "boolean": uu_loaded})
+        if query == LINKED_WIKIDATA_QUERY:
+            bindings = [{"wd": {"type": "uri", "value": wikidata_link}}] if wikidata_link else []
+            return httpx.Response(
+                200, json={"head": {"vars": ["wd"]}, "results": {"bindings": bindings}}
+            )
         if query == ONTOLOGY_QUERY:
             return ontology or httpx.Response(
                 200, text=SCHEMA_TTL, headers={"content-type": "text/turtle"}
@@ -134,3 +142,35 @@ async def test_unreachable_endpoint_reports_every_check(graphdb):
     assert not status.ok
     assert len(status.checks) == 4
     assert all("SparqlEndpointError" in c.error for c in status.checks)
+
+
+async def test_linked_wikidata_entity(graphdb):
+    with respx.mock:
+        respx.post(ENDPOINT).mock(
+            side_effect=fake_graphdb(wikidata_link="http://www.wikidata.org/entity/Q129566676")
+        )
+        assert await linked_wikidata_entity(graphdb) == "Q129566676"
+
+
+async def test_linked_wikidata_entity_missing(graphdb):
+    with respx.mock:
+        respx.post(ENDPOINT).mock(side_effect=fake_graphdb())
+        assert await linked_wikidata_entity(graphdb) is None
+
+
+async def test_linked_wikidata_entity_rejects_malformed_ids(graphdb):
+    with respx.mock:
+        respx.post(ENDPOINT).mock(
+            side_effect=fake_graphdb(wikidata_link="http://www.wikidata.org/entity/Q1 } DROP")
+        )
+        assert await linked_wikidata_entity(graphdb) is None
+
+
+async def test_linked_wikidata_entity_graphdb_down(graphdb):
+    with respx.mock:
+        respx.post(ENDPOINT).mock(side_effect=httpx.ConnectError("refused"))
+        assert await linked_wikidata_entity(graphdb) is None
+
+
+def test_linked_wikidata_query_is_valid_sparql():
+    prepareQuery(LINKED_WIKIDATA_QUERY)

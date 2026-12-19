@@ -9,6 +9,7 @@ from fastapi import Request
 from app.core.config import Settings
 from app.core.errors import PipelineUnavailableError, UnauthorizedError
 from app.pipeline.orchestrator import GraphRAGPipeline
+from app.sources.graphdb.explorer import GraphDBExplorer
 from app.sources.wikidata import WikidataSource
 from app.sparql.client import AsyncSparqlClient
 
@@ -23,6 +24,10 @@ def get_graphdb_client(request: Request) -> AsyncSparqlClient:
 
 def get_ontology_query(request: Request) -> str:
     return request.app.state.ontology_query
+
+
+def get_explorer(request: Request) -> GraphDBExplorer:
+    return request.app.state.explorer
 
 
 def get_wikidata_source(request: Request) -> WikidataSource | None:

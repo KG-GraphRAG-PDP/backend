@@ -26,8 +26,9 @@ If one source fails, the answer is built from the other. Answers are in the lang
 
 A second source, **Wikidata**, provides metadata about the law as a document (item
 [`Q129566676`](https://www.wikidata.org/wiki/Q129566676)): signatory, publication,
-promulgation and effective dates, jurisdiction, and links to the official text and PDFs. It
-uses two fixed queries (no LLM). The result, an "entity card", is cached for
+promulgation and effective dates, jurisdiction, and links to the official text and PDFs. The item
+id is read at startup from the law's `skos:exactMatch` link in GraphDB (`WIKIDATA__ENTITY` is
+the fallback). It uses two fixed queries (no LLM). The result, an "entity card", is cached for
 `WIKIDATA__CACHE_TTL_S`. If a refresh fails, the last good card is served with a warning.
 
 The knowledge graph uses the ELI and SKOS vocabularies plus a custom `uu:` ontology
@@ -120,6 +121,8 @@ failed, and `/health` reports `degraded`.
 | `POST` | `/api/v1/query` | Available | Answers a natural-language question about UU PDP with the GraphRAG pipeline. Returns the answer, cited references, and per source the SPARQL that was run and its rows. |
 | `POST` | `/api/v1/sparql` | Available | Runs a raw SPARQL query on GraphDB only (no Gemini, no Wikidata) and returns GraphDB's response unchanged. Read-only: SPARQL Update and `SERVICE` are rejected. |
 | `GET` | `/health` | Available | Quick liveness check: one `ASK` query to GraphDB, plus the state of the Wikidata card. Reports `ok` or `degraded`. |
+| `GET` | `/api/v1/entities` | Available | Entity explorer: paginated list of the entities in the knowledge graph, with optional label search (`q`) and class filter (`type`). Fixed queries on GraphDB only. |
+| `GET` | `/api/v1/entities/detail` | Available | One entity's properties with their values (outgoing) and the entities that reference it (incoming). Fixed queries on GraphDB only. |
 | `GET` | `/health/graphdb` | Available | Full GraphDB self-check (connectivity, triple count, UU PDP data loaded, ontology schema), with the value and duration of each check. |
 
 ### Errors
@@ -133,13 +136,15 @@ request id is also in the `X-Request-ID` response header and in the server log.
 
 | Status | When |
 |---|---|
+| `400` | Entity explorer: `uri` or `type` is not an absolute http(s) IRI or a prefixed name with a known prefix |
 | `400` | `/api/v1/sparql`: invalid SPARQL, SPARQL Update, `SERVICE`, or GraphDB rejected or could not evaluate the query, e.g. an unknown function (GraphDB's message is in `detail`) |
 | `401` | `/api/v1/sparql`: missing or wrong `X-API-Key` (only when `API__API_KEY` is set) |
+| `404` | `/api/v1/entities/detail`: the knowledge graph has no triples about the entity |
 | `415` | `/api/v1/sparql`: `Content-Type` is not `application/sparql-query` or `application/json` |
-| `422` | `/api/v1/query`: invalid request body (for example a `query` shorter than 3 or longer than 1000 characters) |
+| `422` | `/api/v1/query`: invalid request body (for example a `query` shorter than 3 or longer than 1000 characters). Entity explorer: `limit` outside 1–200, negative `offset`, `q` over 100 characters |
 | `502` | Gemini failed, every knowledge source failed, or GraphDB is unreachable / failed with a server error (`detail` says which and why) |
 | `503` | The query pipeline is not available (usually `GEMINI__API_KEY` is not set) |
-| `504` | `/api/v1/sparql`: the query ran longer than `GRAPHDB__QUERY_TIMEOUT_S` (stopped by GraphDB, or no answer in time) |
+| `504` | `/api/v1/sparql` and the entity explorer: the query ran longer than `GRAPHDB__QUERY_TIMEOUT_S` (stopped by GraphDB, or no answer in time) |
 
 ## Testing the endpoints with curl
 
@@ -282,6 +287,97 @@ SELECT ?norma ?label WHERE {
 }
 ```
 
+### `GET /api/v1/entities`
+
+| Parameter | Default | Description |
+|---|---|---|
+| `q` | none | Case-insensitive substring of the `rdfs:label` or `skos:prefLabel` (max 100 characters). Only labelled entities can match |
+| `type` | none | Only entities of this class: an absolute IRI or a prefixed name such as `uu:Pasal`, `uu:Kewajiban`, `skos:Concept` |
+| `limit` | `50` | 1–200 |
+| `offset` | `0` | For paging |
+
+An entity is any IRI under `https://example.org/uu/` that has a type, except properties.
+Ontology classes are included. Labelled entities come first, sorted by label; the unlabelled
+ones (Penjelasan, Konsideran and Mengingat nodes) come last. `types` lists only the types
+stated in the data. Known prefixes: `uu`, `doc` (`https://example.org/uu/data/2022/27/`),
+`rdf`, `rdfs`, `owl`, `skos`, `eli`, `xsd`.
+
+```bash
+curl "http://localhost:8000/api/v1/entities?q=pengendali"
+```
+
+```json
+{
+  "total": 2, "limit": 50, "offset": 0,
+  "items": [
+    { "uri": "https://example.org/uu/data/2022/27/konsep/pengendali-data-pribadi",
+      "label": "Pengendali Data Pribadi",
+      "types": ["http://www.w3.org/2004/02/skos/core#Concept"] },
+    { "uri": "https://example.org/uu/ontology#PengendaliDataPribadi",
+      "label": "Pengendali Data Pribadi",
+      "types": ["https://example.org/uu/ontology#Aktor", "https://example.org/uu/ontology#Peran"] }
+  ]
+}
+```
+
+More examples:
+
+```bash
+curl "http://localhost:8000/api/v1/entities"                                   # all 676, first page
+curl "http://localhost:8000/api/v1/entities?type=uu:Kewajiban&limit=20&offset=20"
+```
+
+### `GET /api/v1/entities/detail`
+
+| Parameter | Default | Description |
+|---|---|---|
+| `uri` | required | The entity: an absolute IRI (URL-encoded) or a prefixed name such as `doc:pasal/46/ayat/1` |
+| `inferred` | `false` | `true` also returns triples derived by GraphDB's reasoning |
+
+The IRI is a query parameter, not part of the path, because entity IRIs contain `/` and `#`.
+Encode it (`encodeURIComponent` in JavaScript); an unencoded `#` never reaches the server.
+
+```bash
+curl "http://localhost:8000/api/v1/entities/detail?uri=https%3A%2F%2Fexample.org%2Fuu%2Fdata%2F2022%2F27%2Fpasal%2F46%2Fayat%2F1"
+```
+
+The response has the entity's `label` and `types`, then:
+
+- `properties`: its outgoing triples grouped by property. Each value has its `type` (`uri`,
+  `literal` or `bnode`), `value`, `lang` or `datatype`, and for IRIs a `label`. Unlabelled
+  properties and values get a prefixed name instead, such as `rdf:type`.
+- `referenced_by`: the entities that point to it, grouped by property (at most 500;
+  `referenced_by_truncated` is `true` when there are more).
+
+```json
+{
+  "uri": "https://example.org/uu/data/2022/27/pasal/46/ayat/1",
+  "label": "ayat (1)",
+  "types": [{ "uri": "https://example.org/uu/ontology#Ayat", "label": "Ayat" }],
+  "inferred": false,
+  "properties": [
+    { "property": "https://example.org/uu/ontology#has_part", "property_label": "memiliki bagian",
+      "values": [
+        { "type": "uri", "value": "https://example.org/uu/data/2022/27/pasal/46/ayat/1/huruf/a", "lang": null, "datatype": null, "label": "huruf a" },
+        { "type": "uri", "value": "https://example.org/uu/data/2022/27/pasal/46/ayat/1/huruf/b", "lang": null, "datatype": null, "label": "huruf b" }
+      ] }
+  ],
+  "referenced_by": [
+    { "property": "https://example.org/uu/ontology#refers_to", "property_label": "merujuk ke",
+      "subjects": [
+        { "uri": "https://example.org/uu/data/2022/27/pasal/46/ayat/2", "label": "ayat (2)" },
+        { "uri": "https://example.org/uu/data/2022/27/pasal/57/ayat/1", "label": "ayat (1)" }
+      ] }
+  ],
+  "referenced_by_truncated": false
+}
+```
+
+(Shortened: the real response has every property, e.g. `rdf:type`, `uu:teks`, `uu:is_part_of`.)
+
+`requests/query.http` has these and the other endpoints' requests ready to run in VS Code
+(REST Client) or JetBrains IDEs.
+
 ## Running the tests
 
 ```bash
@@ -313,13 +409,16 @@ app/
 │   │   ├── connection.py   # GraphDB client setup and the four connection checks
 │   │   ├── source.py       # text-to-SPARQL, fix loop, rows -> context items
 │   │   ├── prompts.py      # SPARQL generation and fix prompts
-│   │   └── queries/ontology.rq  # CONSTRUCT that extracts the ontology schema for the LLM
+│   │   ├── explorer.py     # entity list / detail (fixed queries, no LLM)
+│   │   ├── explorer_queries.py  # fills the explorer templates; input validation
+│   │   └── queries/        # ontology.rq (schema for the LLM), explorer templates
 │   └── wikidata/
 │       ├── source.py       # entity card: fixed queries, cache, last-good-card fallback
 │       └── queries/        # entity_statements.rq, entity_labels.rq
 ├── llm/                    # Gemini model construction, synthesizer prompt
 └── sparql/                 # generic SPARQL client, safety guard, result parsing
 scripts/check_graphdb.py    # CLI connection check
+requests/query.http         # saved manual-test requests
 tests/                      # mirrors app/; tests/integration needs the live services
 ```
 

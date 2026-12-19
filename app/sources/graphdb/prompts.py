@@ -80,7 +80,17 @@ Norms (no text of their own; join to the provision that states them):
   uu:PengendaliDataPribadi, uu:ProsesorDataPribadi, uu:SetiapOrang, uu:Korporasi,
   uu:BadanPengawas (or a data category, e.g. uu:DataPribadiSpesifik).
   Pengendali obligations that Pasal 52 extends to the Prosesor apply to BOTH actors.
-- ?norma uu:sanctioned_by ?sanksi.  ?norma uu:has_exception ?provision (the exception clause).
+- ?norma uu:sanctioned_by ?sanksi. It is usually on a norm, but may be on a provision that has
+  no norm of its own (e.g. <{LAW_IRI}/pasal/52> uu:sanctioned_by ...).
+- ?norma uu:has_exception ?provision (the provision that creates the exception, e.g.
+  <{LAW_IRI}/pasal/50/ayat/1>). Exceptions are attached EITHER to the norm itself OR to the
+  specific part of the provision they except (e.g. <{LAW_IRI}/pasal/43/ayat/1/huruf/a>
+  uu:has_exception <{LAW_IRI}/pasal/50/ayat/1>). To find the exceptions to a norm, check both
+  the norm and every part ?x uu:is_part_of* ?provision of the provision it is expressed_in.
+- Deadlines (some obligations only): ?norma uu:tenggatJam ?jam (integer, hours) ;
+  uu:tenggatTeks ?tenggat (@id wording, e.g. "paling lambat 72 jam"). The statutory wording
+  may sit in another ayat of the same Pasal (e.g. "3 x 24 jam" in Pasal 32 ayat (2) for the
+  Pasal 32 ayat (1) obligation).
 - Sanctions: uu:jenisSanksi (@id, one value per kind, e.g. "denda administratif"),
   uu:dendaMaksimumRupiah (decimal), uu:dendaMaksimumPersenPendapatan (decimal, % of annual
   revenue), uu:penjaraMaksimumTahun (integer), uu:applies_to, uu:expressed_in.
@@ -96,7 +106,7 @@ Other links: uu:refers_to (cross-reference between provisions, incl. UUD 1945 at
 "Peraturan Pemerintah", on the delegating provision).
 Law metadata on <{LAW_IRI}>: rdfs:label, eli:title, eli:number, eli:date_document,
 eli:date_publication, uu:penandatangan, uu:tempatDisahkan, uu:lembaranNegara,
-uu:tambahanLembaranNegara.
+uu:tambahanLembaranNegara, skos:exactMatch (its Wikidata item).
 
 Text search: all labels and texts are Indonesian literals tagged @id. Match with
 FILTER(CONTAINS(LCASE(STR(?x)), "lowercase indonesian keyword")). Prefer structural patterns
@@ -242,6 +252,38 @@ SELECT ?bagian ?judul ?ketentuan ?label ?teks WHERE {
              uu:teks ?teks .
 }
 ORDER BY xsd:integer(?no) STR(?ketentuan)""",
+    ),
+    (
+        "Apa pengecualian terhadap kewajiban dalam Pasal 43?",
+        """\
+SELECT DISTINCT ?norma ?label ?ketentuan ?teks ?pengecualian ?teksPengecualian WHERE {
+  ?norma a uu:Kewajiban ;
+         rdfs:label ?label ;
+         uu:expressed_in ?asal .
+  FILTER(CONTAINS(LCASE(STR(?label)), "pasal 43"))
+  {
+    ?norma uu:has_exception ?pengecualian .
+    BIND(?asal AS ?ketentuan)
+  } UNION {
+    ?ketentuan uu:is_part_of* ?asal ;
+               uu:has_exception ?pengecualian .
+  }
+  OPTIONAL { ?ketentuan uu:teks ?teks }
+  OPTIONAL { ?pengecualian uu:teks ?teksPengecualian }
+}
+ORDER BY STR(?ketentuan)""",
+    ),
+    (
+        "Berapa batas waktu pemberitahuan jika terjadi kegagalan Pelindungan Data Pribadi?",
+        """\
+SELECT DISTINCT ?norma ?label ?jam ?tenggat ?ketentuan ?teks WHERE {
+  ?norma uu:tenggatJam ?jam ;
+         uu:tenggatTeks ?tenggat ;
+         rdfs:label ?label ;
+         uu:expressed_in ?ketentuan .
+  ?ketentuan uu:teks ?teks .
+  FILTER(CONTAINS(LCASE(STR(?teks)), "kegagalan"))
+}""",
     ),
 ]
 

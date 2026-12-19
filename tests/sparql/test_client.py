@@ -191,3 +191,17 @@ async def test_generic_client_without_prefixes_keeps_plain_5xx_mapping(http):
     respx.post(ENDPOINT).respond(500, text=GRAPHDB_EVAL_ERROR)
     with pytest.raises(SparqlEndpointError):
         await client.ask()
+
+
+@pytest.mark.parametrize(("infer", "sent"), [(None, "true"), (False, "false"), (True, "true")])
+async def test_select_infer_overrides_default_per_call(graphdb, infer, sent):
+    with respx.mock:
+        route = respx.post(ENDPOINT).mock(
+            return_value=httpx.Response(
+                200, json={"head": {"vars": []}, "results": {"bindings": []}}
+            )
+        )
+        await graphdb.select("SELECT * WHERE { ?s ?p ?o }", infer=infer)
+    form = parse_qs(route.calls.last.request.content.decode())
+    assert form["infer"] == [sent]
+    assert form["timeout"] == ["30"]  # other default params kept

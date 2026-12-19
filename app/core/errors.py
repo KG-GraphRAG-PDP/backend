@@ -57,3 +57,11 @@ class UnsupportedMediaTypeError(Exception):
 
 class UnauthorizedError(Exception):
     """A required API key is missing or wrong."""
+
+
+class InvalidEntityIdentifierError(Exception):
+    """An entity or class identifier is not an absolute http(s) IRI or a known prefixed name."""
+
+
+class EntityNotFoundError(Exception):
+    """The knowledge graph has no triples about the requested entity."""

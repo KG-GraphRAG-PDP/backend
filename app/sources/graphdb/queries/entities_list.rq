@@ -1,0 +1,23 @@
+PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX owl:  <http://www.w3.org/2002/07/owl#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+# Label: rdfs:label when present, else skos:prefLabel (with a search: a matching label).
+# Order: labelled entities first, by lower-cased label, then IRI; unlabelled ones at the end.
+SELECT ?entity (COALESCE(SAMPLE(?rl), SAMPLE(?l)) AS ?label)
+       (GROUP_CONCAT(DISTINCT STR(?type); separator=" ") AS ?types)
+WHERE {
+  ?entity a ?type .
+  FILTER(isIRI(?entity) && STRSTARTS(STR(?entity), "https://example.org/uu/"))
+  FILTER NOT EXISTS {
+    ?entity a ?pt .
+    VALUES ?pt { owl:ObjectProperty owl:DatatypeProperty owl:AnnotationProperty rdf:Property }
+  }
+  OPTIONAL { ?entity rdfs:label|skos:prefLabel ?l }
+  OPTIONAL { ?entity rdfs:label ?rl }
+  #TYPE_FILTER#
+  #LABEL_FILTER#
+}
+GROUP BY ?entity
+ORDER BY (!BOUND(?label)) LCASE(STR(?label)) ?entity
+LIMIT #LIMIT# OFFSET #OFFSET#

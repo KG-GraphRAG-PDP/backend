@@ -103,3 +103,20 @@ def test_health_graphdb_reports_failures(gdb_mock):
     assert body["ok"] is False
     failed = [c for c in body["checks"] if not c["ok"]]
     assert [c["name"] for c in failed] == ["uu_pdp_loaded"]
+
+
+def test_wikidata_item_comes_from_graphdb_link(gdb_mock):
+    gdb_mock.post(ENDPOINT).mock(
+        side_effect=fake_graphdb(wikidata_link="http://www.wikidata.org/entity/Q42")
+    )
+    wdqs = gdb_mock.post(WDQS).mock(side_effect=wdqs_ok)
+    with TestClient(create_app(with_wikidata())) as client:  # setting says Q129566676
+        assert client.app.state.wikidata_source.entity == "Q42"
+    assert all("wd:Q42" in call.request.content.decode().replace("%3A", ":") for call in wdqs.calls)
+
+
+def test_wikidata_item_falls_back_to_setting(gdb_mock):
+    gdb_mock.post(ENDPOINT).mock(side_effect=fake_graphdb())  # no link in the graph
+    gdb_mock.post(WDQS).mock(side_effect=wdqs_ok)
+    with TestClient(create_app(with_wikidata())) as client:
+        assert client.app.state.wikidata_source.entity == "Q129566676"

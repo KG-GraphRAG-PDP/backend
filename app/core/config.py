@@ -122,7 +122,7 @@ class GeminiSettings(BaseModel):
             return None
         return value
 
-    def model_for(self, role: LLMRole) -> str:
+    def model_for(self, role: LLMRole) -> str | None:
         override = {
             "planner": self.planner_model,
             "sparql": self.sparql_model,

@@ -16,7 +16,8 @@ from typing import Any
 import httpx
 from rdflib import Graph
 
-from app.core.config import Settings
+from app.core.config import WIKIDATA_ENTITY_RE, Settings
+from app.core.errors import SparqlError
 from app.sparql.client import AsyncSparqlClient
 
 logger = logging.getLogger(__name__)
@@ -35,6 +36,36 @@ UU_CLASS_IRI = "https://example.org/uu/ontology#UndangUndang"
 ASK_NONEMPTY = "ASK { ?s ?p ?o }"
 COUNT_TRIPLES = "SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }"
 ASK_UU_PDP = f"ASK {{ <{UU_PDP_IRI}> a <{UU_CLASS_IRI}> }}"
+
+
+WD_ENTITY_PREFIX = "http://www.wikidata.org/entity/"
+# The law node links to its Wikidata item (KG update, EXPLORER_AND_KG_UPDATE.md §B3.3).
+LINKED_WIKIDATA_QUERY = f"""\
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+SELECT ?wd WHERE {{
+  <{UU_PDP_IRI}> skos:exactMatch ?wd .
+  FILTER(STRSTARTS(STR(?wd), "{WD_ENTITY_PREFIX}Q"))
+}}
+LIMIT 1"""
+
+
+async def linked_wikidata_entity(client: AsyncSparqlClient) -> str | None:
+    """The law's Wikidata item id (e.g. ``Q129566676``) from GraphDB, or None when there is
+    no valid link or GraphDB cannot be asked."""
+    try:
+        rows = await client.select(LINKED_WIKIDATA_QUERY)
+    except SparqlError as exc:
+        logger.warning("could not read the law's Wikidata link from GraphDB: %s", exc)
+        return None
+    for row in rows:
+        term = row.get("wd")
+        if term is None or term.type != "uri" or not term.value.startswith(WD_ENTITY_PREFIX):
+            continue
+        qid = term.value[len(WD_ENTITY_PREFIX) :]
+        if WIKIDATA_ENTITY_RE.fullmatch(qid):
+            return qid
+        logger.warning("ignoring malformed Wikidata link in GraphDB: %s", term.value[:200])
+    return None
 
 
 def load_ontology_query(path: Path = ONTOLOGY_QUERY_PATH) -> str:

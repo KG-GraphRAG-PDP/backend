@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from app.pipeline.models import Answer, Intent, Language
@@ -73,3 +75,63 @@ class ErrorResponse(BaseModel):
     error: str
     detail: str
     request_id: str
+
+
+# -- entity explorer (EXPLORER_AND_KG_UPDATE.md §A) ----------------------------------------------
+
+
+class EntitySummary(BaseModel):
+    uri: str
+    label: str | None = Field(description="rdfs:label or skos:prefLabel; null if unlabelled")
+    types: list[str] = Field(description="Types stated in the data (no inference)")
+
+
+class EntityPageOut(BaseModel):
+    total: int = Field(description="Number of entities matching the filters")
+    limit: int
+    offset: int
+    items: list[EntitySummary]
+
+
+class ValueOut(BaseModel):
+    type: Literal["uri", "literal", "bnode"]
+    value: str
+    lang: str | None = None
+    datatype: str | None = None
+    label: str | None = Field(
+        default=None, description="For IRIs: the graph's label, else a prefixed name"
+    )
+
+
+class TypeOut(BaseModel):
+    uri: str
+    label: str | None = None
+
+
+class PropertyValuesOut(BaseModel):
+    property: str
+    property_label: str | None = None
+    values: list[ValueOut]
+
+
+class SubjectOut(BaseModel):
+    uri: str
+    label: str | None = None
+
+
+class IncomingGroupOut(BaseModel):
+    property: str
+    property_label: str | None = None
+    subjects: list[SubjectOut]
+
+
+class EntityDetailOut(BaseModel):
+    uri: str
+    label: str | None = None
+    types: list[TypeOut]
+    inferred: bool = Field(description="Whether triples derived by GraphDB reasoning are included")
+    properties: list[PropertyValuesOut] = Field(description="Outgoing triples, by property")
+    referenced_by: list[IncomingGroupOut] = Field(description="Incoming triples, by property")
+    referenced_by_truncated: bool = Field(
+        description="True when more than 500 incoming triples exist; only 500 are returned"
+    )

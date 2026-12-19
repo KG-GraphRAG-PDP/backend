@@ -25,8 +25,11 @@ def build_chat_model(settings: Settings, role: LLMRole) -> ChatGoogleGenerativeA
     cfg = settings.gemini
     if cfg.api_key is None or not cfg.api_key.get_secret_value():
         raise LLMError("GEMINI__API_KEY is not set")
+    model = cfg.model_for(role)
+    if not model:
+        raise LLMError(f"GEMINI__MODEL is not set (no model for the {role} step)")
     return ChatGoogleGenerativeAI(
-        model=cfg.model_for(role),
+        model=model,
         google_api_key=cfg.api_key,
         # Passed explicitly: None means "Gemini's own default", not LangChain's 0.7.
         temperature=cfg.temperature,

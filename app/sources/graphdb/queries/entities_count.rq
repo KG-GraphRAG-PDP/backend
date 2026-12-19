@@ -1,0 +1,16 @@
+PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX owl:  <http://www.w3.org/2002/07/owl#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+SELECT (COUNT(DISTINCT ?entity) AS ?total)
+WHERE {
+  ?entity a ?type .
+  FILTER(isIRI(?entity) && STRSTARTS(STR(?entity), "https://example.org/uu/"))
+  FILTER NOT EXISTS {
+    ?entity a ?pt .
+    VALUES ?pt { owl:ObjectProperty owl:DatatypeProperty owl:AnnotationProperty rdf:Property }
+  }
+  OPTIONAL { ?entity rdfs:label|skos:prefLabel ?l }
+  #TYPE_FILTER#
+  #LABEL_FILTER#
+}

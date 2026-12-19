@@ -89,8 +89,10 @@ Quote the statutory text in Indonesian when it helps; translate or paraphrase it
 answers.
 7. Be concise and structured: a direct answer first, then a short list of the relevant \
 provisions when there are several.
-8. End with one short sentence noting that this is legal information, not legal advice.
-9. Do not add a list of sources or references at the end: it is appended automatically from \
+8. When stating a deadline, cite the provision whose text contains the deadline wording if \
+it is in the context; otherwise cite the provision of the obligation.
+9. End with one short sentence noting that this is legal information, not legal advice.
+10. Do not add a list of sources or references at the end: it is appended automatically from \
 the ids you cite.
 """
 

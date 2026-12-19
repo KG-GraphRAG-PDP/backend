@@ -1,0 +1,16 @@
+# Evaluation questions for the /api/v1/query pipeline (BACKEND_PLAN.md §11). Not run in CI.
+# Each entry: the question, the expected planner intent and sources, and the provision IRIs a
+# correct answer should cite. The scoring script (routing accuracy, valid-SPARQL rate, provision
+# recall, average fix retries) is still to be written.
+
+- question: Apa pengecualian terhadap kewajiban dalam Pasal 43?
+  expected_intent: norm_lookup
+  expected_sources: [graphdb]
+  expected_provisions:
+    - https://example.org/uu/data/2022/27/pasal/43/ayat/1/huruf/a
+    - https://example.org/uu/data/2022/27/pasal/50/ayat/1
+- question: Berapa batas waktu pemberitahuan jika terjadi kegagalan Pelindungan Data Pribadi?
+  expected_intent: norm_lookup
+  expected_sources: [graphdb]
+  expected_provisions:
+    - https://example.org/uu/data/2022/27/pasal/46/ayat/1

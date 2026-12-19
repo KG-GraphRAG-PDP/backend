@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 import httpx
 import pytest
 
-from app.core.config import ApiSettings, GraphDBSettings, Settings
+from app.core.config import ApiSettings, GeminiSettings, GraphDBSettings, Settings
 from app.sources.graphdb.connection import build_graphdb_client
 from app.sparql.client import AsyncSparqlClient
 
@@ -18,6 +18,8 @@ def make_settings(**graphdb: object) -> Settings:
         _env_file=None,
         graphdb=GraphDBSettings(query_endpoint=ENDPOINT, **graphdb),
         api=ApiSettings(),
+        # GEMINI__MODEL has no default; tests must not depend on a developer's .env.
+        gemini=GeminiSettings(model="gemini-test-model"),
     )
 
 

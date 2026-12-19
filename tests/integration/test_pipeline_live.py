@@ -40,6 +40,12 @@ def client():
         ("Apa saja kewajiban Prosesor Data Pribadi?", "/pasal/51"),
         ("Apa yang dimaksud dengan Data Pribadi?", "/pasal/1/angka/1"),
         ("What are the specific categories of personal data?", "/pasal/4/ayat/2"),
+        # KG update (EXPLORER_AND_KG_UPDATE.md §B): exceptions on huruf, deadlines as data
+        ("Apa pengecualian terhadap kewajiban dalam Pasal 43?", "/pasal/50/ayat/1"),
+        (
+            "Berapa batas waktu pemberitahuan jika terjadi kegagalan Pelindungan Data Pribadi?",
+            "/pasal/46/ayat/1",
+        ),
     ],
 )
 def test_live_query(client, question, expected_iri_part):

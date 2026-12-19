@@ -1,0 +1,10 @@
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+SELECT ?p (SAMPLE(?pl) AS ?pLabel) ?o (SAMPLE(?ol) AS ?oLabel)
+WHERE {
+  #URI# ?p ?o .
+  OPTIONAL { ?p rdfs:label ?pl }
+  OPTIONAL { ?o rdfs:label|skos:prefLabel ?ol }
+}
+GROUP BY ?p ?o
+ORDER BY ?p ?o

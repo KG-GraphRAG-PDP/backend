@@ -9,6 +9,8 @@ from fastapi.responses import JSONResponse
 
 from app.core.errors import (
     AllSourcesFailedError,
+    EntityNotFoundError,
+    InvalidEntityIdentifierError,
     InvalidSparqlError,
     LLMError,
     PipelineUnavailableError,
@@ -26,6 +28,8 @@ STATUS_BY_ERROR: dict[type[Exception], int] = {
     UnauthorizedError: 401,
     UnsupportedMediaTypeError: 415,
     InvalidSparqlError: 400,
+    InvalidEntityIdentifierError: 400,
+    EntityNotFoundError: 404,
     SparqlQueryRejectedError: 400,
     SparqlTimeoutError: 504,
     SparqlEndpointError: 502,
