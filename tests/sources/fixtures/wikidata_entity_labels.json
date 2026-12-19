@@ -1,0 +1,97 @@
+{
+  "head" : {
+    "vars" : [ "kind", "value" ]
+  },
+  "results" : {
+    "bindings" : [ {
+      "value" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "UU 27/2022"
+      },
+      "kind" : {
+        "type" : "literal",
+        "value" : "alias"
+      }
+    }, {
+      "value" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "Undang-Undang No. 27 Tahun 2022"
+      },
+      "kind" : {
+        "type" : "literal",
+        "value" : "alias"
+      }
+    }, {
+      "value" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "UU No. 27 Tahun 2022"
+      },
+      "kind" : {
+        "type" : "literal",
+        "value" : "alias"
+      }
+    }, {
+      "value" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "UU No. 27 Th. 2022"
+      },
+      "kind" : {
+        "type" : "literal",
+        "value" : "alias"
+      }
+    }, {
+      "value" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "UU Nomor 27 Tahun 2022"
+      },
+      "kind" : {
+        "type" : "literal",
+        "value" : "alias"
+      }
+    }, {
+      "value" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "UU RI No. 27 Tahun 2022"
+      },
+      "kind" : {
+        "type" : "literal",
+        "value" : "alias"
+      }
+    }, {
+      "value" : {
+        "type" : "literal",
+        "value" : "https://id.wikisource.org/wiki/Undang-Undang_Republik_Indonesia_Nomor_27_Tahun_2022"
+      },
+      "kind" : {
+        "type" : "literal",
+        "value" : "sitelink"
+      }
+    }, {
+      "value" : {
+        "xml:lang" : "en",
+        "type" : "literal",
+        "value" : "Law of the Republic of Indonesia Number 27 of 2022"
+      },
+      "kind" : {
+        "type" : "literal",
+        "value" : "label"
+      }
+    }, {
+      "value" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "Undang-Undang Nomor 27 Tahun 2022"
+      },
+      "kind" : {
+        "type" : "literal",
+        "value" : "label"
+      }
+    } ]
+  }
+}

@@ -5,9 +5,17 @@ import pytest
 import respx
 from fastapi.testclient import TestClient
 
+from app.core.config import WikidataSettings
 from app.main import create_app
 from tests.conftest import ENDPOINT, make_settings
 from tests.sources.test_graphdb_connection import fake_graphdb
+from tests.sources.test_wikidata_source import USER_AGENT, WDQS, wdqs_ok
+
+
+def with_wikidata(**overrides):
+    settings = make_settings()
+    settings.wikidata = WikidataSettings(endpoint=WDQS, user_agent=USER_AGENT, **overrides)
+    return settings
 
 
 @pytest.fixture
@@ -19,20 +27,53 @@ def gdb_mock():
 
 def test_health_ok(gdb_mock):
     gdb_mock.post(ENDPOINT).mock(side_effect=fake_graphdb())
-    with TestClient(create_app(make_settings())) as client:
+    wdqs = gdb_mock.post(WDQS).mock(side_effect=wdqs_ok)
+    with TestClient(create_app(with_wikidata())) as client:
         assert client.app.state.graphdb_status.ok  # startup check ran
+        assert wdqs.call_count == 2  # card fetched at startup
         response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "graphdb": "ok"}
+    assert response.json() == {"status": "ok", "graphdb": "ok", "wikidata": "ok"}
+    assert wdqs.call_count == 2  # /health used the cached card
 
 
 def test_health_degraded_when_graphdb_down(gdb_mock):
     gdb_mock.post(ENDPOINT).mock(side_effect=httpx.ConnectError("connection refused"))
-    with TestClient(create_app(make_settings())) as client:  # app still starts
+    gdb_mock.post(WDQS).mock(side_effect=wdqs_ok)
+    with TestClient(create_app(with_wikidata())) as client:  # app still starts
         assert not client.app.state.graphdb_status.ok
         response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "degraded", "graphdb": "down"}
+    assert response.json() == {"status": "degraded", "graphdb": "down", "wikidata": "ok"}
+
+
+def test_health_wikidata_disabled_without_user_agent(gdb_mock):
+    gdb_mock.post(ENDPOINT).mock(side_effect=fake_graphdb())
+    with TestClient(create_app(make_settings())) as client:
+        errors = client.app.state.startup_errors
+        response = client.get("/health")
+    assert "wikidata: disabled, WIKIDATA__USER_AGENT is not set" in errors
+    assert response.json() == {"status": "degraded", "graphdb": "ok", "wikidata": "disabled"}
+
+
+def test_health_wikidata_down_at_startup(gdb_mock):
+    gdb_mock.post(ENDPOINT).mock(side_effect=fake_graphdb())
+    gdb_mock.post(WDQS).mock(side_effect=httpx.ConnectError("connection refused"))
+    with TestClient(create_app(with_wikidata())) as client:  # app still starts
+        errors = client.app.state.startup_errors
+        response = client.get("/health")
+    assert any(e.startswith("wikidata: ") and "connection refused" in e for e in errors)
+    assert response.json() == {"status": "degraded", "graphdb": "ok", "wikidata": "down"}
+
+
+def test_health_wikidata_stale_after_failed_refresh(gdb_mock):
+    gdb_mock.post(ENDPOINT).mock(side_effect=fake_graphdb())
+    wdqs = gdb_mock.post(WDQS).mock(side_effect=wdqs_ok)
+    # TTL 0: every use is a refresh, so the failing endpoint is noticed immediately.
+    with TestClient(create_app(with_wikidata(cache_ttl_s=0))) as client:
+        wdqs.mock(side_effect=httpx.ConnectError("connection refused"))
+        response = client.get("/health")
+    assert response.json() == {"status": "degraded", "graphdb": "ok", "wikidata": "stale"}
 
 
 def test_health_graphdb_full_status(gdb_mock):

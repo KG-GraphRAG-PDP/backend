@@ -1,0 +1,17 @@
+PREFIX wd:       <http://www.wikidata.org/entity/>
+PREFIX wikibase: <http://wikiba.se/ontology#>
+PREFIX bd:       <http://www.bigdata.com/rdf#>
+SELECT ?property ?propertyLabel ?statement ?value ?valueLabel
+       ?qualifier ?qualifierLabel ?qualifierValue ?qualifierValueLabel
+WHERE {
+  VALUES ?item { wd:__ENTITY__ }
+  ?item ?p ?statement .
+  ?property wikibase:claim ?p ;
+            wikibase:statementProperty ?ps .
+  ?statement ?ps ?value .
+  OPTIONAL {
+    ?qualifier wikibase:qualifier ?pq .
+    ?statement ?pq ?qualifierValue .
+  }
+  SERVICE wikibase:label { bd:serviceParam wikibase:language "id,en". }
+}

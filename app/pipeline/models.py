@@ -45,6 +45,8 @@ class SourceResult(BaseModel):
     items: list[ContextItem] = Field(default_factory=list)
     rows: list[dict[str, str]] = Field(default_factory=list)
     error: str | None = None
+    # Set when the source answered, but with a caveat (e.g. Wikidata served a stale cached card).
+    warning: str | None = None
     elapsed_ms: int = 0
     fix_attempts: int = 0  # LLM repair rounds used (GraphDB text-to-SPARQL)
 

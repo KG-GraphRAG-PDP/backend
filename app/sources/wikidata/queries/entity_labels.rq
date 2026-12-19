@@ -1,0 +1,20 @@
+PREFIX wd:     <http://www.wikidata.org/entity/>
+PREFIX rdfs:   <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX skos:   <http://www.w3.org/2004/02/skos/core#>
+PREFIX schema: <http://schema.org/>
+SELECT ?kind ?value WHERE {
+  VALUES ?item { wd:__ENTITY__ }
+  {
+    ?item rdfs:label ?value .
+    FILTER(LANG(?value) IN ("id", "en"))
+    BIND("label" AS ?kind)
+  } UNION {
+    ?item skos:altLabel ?value .
+    FILTER(LANG(?value) IN ("id", "en"))
+    BIND("alias" AS ?kind)
+  } UNION {
+    ?article schema:about ?item .
+    BIND(STR(?article) AS ?value)
+    BIND("sitelink" AS ?kind)
+  }
+}

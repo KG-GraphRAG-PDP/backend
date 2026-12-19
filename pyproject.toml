@@ -31,7 +31,7 @@ dev = [
 include = ["app*"]
 
 [tool.setuptools.package-data]
-app = ["sources/graphdb/queries/*.rq"]
+app = ["sources/graphdb/queries/*.rq", "sources/wikidata/queries/*.rq"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

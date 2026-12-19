@@ -100,7 +100,7 @@ def test_query_length_validation(gdb, query):
 def test_missing_api_key_gives_503(gdb):
     app = create_app(make_settings())  # real factory, no GEMINI__API_KEY
     with TestClient(app) as client:
-        assert app.state.startup_errors == ["gemini: GEMINI__API_KEY is not set"]
+        assert "gemini: GEMINI__API_KEY is not set" in app.state.startup_errors
         response = client.post("/api/v1/query", json={"query": QUESTION})
         health = client.get("/health")
     assert response.status_code == 503

@@ -17,6 +17,13 @@ If GraphDB rejects a generated query, the error is sent back to Gemini for a cor
 query (up to `PIPELINE__MAX_FIX_RETRIES` times). Answers are in the language of the question
 (Indonesian or English) and are legal information, not legal advice.
 
+A second source, **Wikidata**, provides metadata about the law as a document (item
+[`Q129566676`](https://www.wikidata.org/wiki/Q129566676)): signatory, publication,
+promulgation and effective dates, jurisdiction, and links to the official text and PDFs. It
+uses two fixed queries (no LLM). The result, an "entity card", is cached for
+`WIKIDATA__CACHE_TTL_S`. If a refresh fails, the last good card is served with a warning.
+Questions are not routed to Wikidata yet: that comes with the LLM planner.
+
 The knowledge graph uses the ELI and SKOS vocabularies plus a custom `uu:` ontology
 (`uu_ontology.ttl`). It models chapters, articles (*Pasal*), paragraphs (*ayat*), letters
 (*huruf*), the official elucidation (*Penjelasan*), defined terms, personal-data categories,
@@ -65,6 +72,8 @@ Then edit `.env`. The settings you usually need to change:
 |---|---|---|
 | `GRAPHDB__QUERY_ENDPOINT` | `http://localhost:7200/repositories/uu-pdp` | Must be the read endpoint `.../repositories/<id>`; `/statements` is rejected |
 | `GRAPHDB__USERNAME` / `GRAPHDB__PASSWORD` | empty | Only if GraphDB security is on; use a read-only user |
+| `WIKIDATA__USER_AGENT` | empty | **Required** for the Wikidata source: a name with contact info, e.g. `UU-PDP-GraphRAG/0.2 (contact: you@example.com)`. Empty disables the source |
+| `WIKIDATA__CACHE_TTL_S` | `21600` | How long the Wikidata card stays fresh (6 hours) |
 | `GEMINI__API_KEY` | empty | **Required** for `/api/v1/query` |
 | `GEMINI__MODEL` | `gemini-3.5-flash-lite` | Model used for SPARQL generation and answers |
 | `GEMINI__REASONING_EFFORT` | empty (model default) | `low` / `medium` / `high`; lower is faster |
@@ -95,7 +104,7 @@ uvicorn app.main:app --reload
 The API is then available at http://localhost:8000. Interactive documentation (Swagger UI)
 is at http://localhost:8000/docs.
 
-The server starts even when GraphDB or Gemini is unavailable. The startup log shows what
+The server starts even when GraphDB, Wikidata or Gemini is unavailable. The startup log shows what
 failed, and `/health` reports `degraded`.
 
 ## API endpoints
@@ -104,7 +113,7 @@ failed, and `/health` reports `degraded`.
 |---|---|---|---|
 | `POST` | `/api/v1/query` | Available | Answers a natural-language question about UU PDP with the GraphRAG pipeline. Returns the answer, cited references, and per source the SPARQL that was run and its rows. |
 | `POST` | `/api/v1/sparql` | Available | Runs a raw SPARQL query on GraphDB only (no Gemini, no Wikidata) and returns GraphDB's response unchanged. Read-only: SPARQL Update and `SERVICE` are rejected. |
-| `GET` | `/health` | Available | Quick liveness check: one `ASK` query to GraphDB. Reports `ok` or `degraded`. |
+| `GET` | `/health` | Available | Quick liveness check: one `ASK` query to GraphDB, plus the state of the Wikidata card. Reports `ok` or `degraded`. |
 | `GET` | `/health/graphdb` | Available | Full GraphDB self-check (connectivity, triple count, UU PDP data loaded, ontology schema), with the value and duration of each check. |
 
 ### Errors
@@ -138,11 +147,18 @@ curl http://localhost:8000/health
 ```
 
 ```json
-{ "status": "ok", "graphdb": "ok" }
+{ "status": "ok", "graphdb": "ok", "wikidata": "ok" }
 ```
 
-`"status": "degraded", "graphdb": "down"` means GraphDB is not reachable or the repository is
-empty.
+`status` is `degraded` when any of these holds:
+
+- `"graphdb": "down"`: GraphDB is not reachable or the repository is empty.
+- `"wikidata": "stale"`: the last refresh from Wikidata failed. The last good card is still
+  served, so answers keep working. Wikidata is retried after `WIKIDATA__RETRY_AFTER_S`.
+- `"wikidata": "down"`: Wikidata failed and no card has been fetched yet.
+- `"wikidata": "disabled"`: `WIKIDATA__USER_AGENT` is not set.
+
+Wikidata itself is only queried when the cached card has expired.
 
 ### `GET /health/graphdb`
 
@@ -174,6 +190,10 @@ Request body:
 |---|---|---|---|
 | `query` | string, 3–1000 characters | required | The question, in Indonesian or English |
 | `include_rows` | boolean | `true` | Include the raw GraphDB rows in `sources[].rows` |
+
+Each entry in the response's `sources` list has an `error` (that source failed) and a
+`warning` (it answered with a caveat, e.g. Wikidata served its last good card because a
+refresh failed).
 
 Question in Indonesian:
 
@@ -236,9 +256,12 @@ SELECT ?norma ?label WHERE {
 ```bash
 pytest                                       # unit and API tests; no network, GraphDB and Gemini are mocked
 GRAPHDB_INTEGRATION=1 pytest -m integration  # live tests against the GraphDB (and Gemini) in .env
+WIKIDATA_INTEGRATION=1 pytest -m integration tests/integration/test_wikidata_live.py  # live Wikidata
 ```
 
 In PowerShell: `$env:GRAPHDB_INTEGRATION=1; pytest -m integration`.
+
+The Wikidata unit tests use real Wikidata responses recorded in `tests/sources/fixtures/`.
 
 The integration tests check the GraphDB connection and run every few-shot example query
 against the real data. When `GEMINI__API_KEY` is set, they also send three end-to-end
@@ -254,11 +277,14 @@ app/
 ├── pipeline/               # planner -> retriever -> synthesizer -> orchestrator
 ├── sources/
 │   ├── base.py             # KnowledgeSource protocol and registry
-│   └── graphdb/
-│       ├── connection.py   # GraphDB client setup and the four connection checks
-│       ├── source.py       # text-to-SPARQL, fix loop, rows -> context items
-│       ├── prompts.py      # SPARQL generation and fix prompts
-│       └── queries/ontology.rq  # CONSTRUCT that extracts the ontology schema for the LLM
+│   ├── graphdb/
+│   │   ├── connection.py   # GraphDB client setup and the four connection checks
+│   │   ├── source.py       # text-to-SPARQL, fix loop, rows -> context items
+│   │   ├── prompts.py      # SPARQL generation and fix prompts
+│   │   └── queries/ontology.rq  # CONSTRUCT that extracts the ontology schema for the LLM
+│   └── wikidata/
+│       ├── source.py       # entity card: fixed queries, cache, last-good-card fallback
+│       └── queries/        # entity_statements.rq, entity_labels.rq
 ├── llm/                    # Gemini model construction, synthesizer prompt
 └── sparql/                 # generic SPARQL client, safety guard, result parsing
 scripts/check_graphdb.py    # CLI connection check

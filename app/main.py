@@ -30,6 +30,7 @@ from app.sources.graphdb.connection import (
     load_ontology_query,
     log_status,
 )
+from app.sources.wikidata import WikidataSource, build_wikidata_client
 
 logger = logging.getLogger(__name__)
 
@@ -43,8 +44,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     startup_errors: list[str] = []
     app.state.startup_errors = startup_errors
     app.state.pipeline = None
+    app.state.wikidata_source = None
 
     http = httpx.AsyncClient()
+    # Separate client for Wikidata (§5.11): its own User-Agent, no GraphDB credentials.
+    wikidata_http = httpx.AsyncClient()
     try:
         client = build_graphdb_client(settings, http)
         app.state.graphdb_client = client
@@ -56,6 +60,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         registry = SourceRegistry()
         app.state.registry = registry
+        await _setup_wikidata(app, settings, registry, wikidata_http, startup_errors)
         try:
             sparql_llm = llm_factory("sparql")
             synthesizer_llm = llm_factory("synthesizer")
@@ -87,6 +92,37 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         await http.aclose()
+        await wikidata_http.aclose()
+
+
+async def _setup_wikidata(
+    app: FastAPI,
+    settings: Settings,
+    registry: SourceRegistry,
+    http: httpx.AsyncClient,
+    startup_errors: list[str],
+) -> None:
+    """Register the Wikidata source. It needs no LLM; a failed first fetch is only logged."""
+    try:
+        client = build_wikidata_client(settings, http)
+    except ValueError as exc:
+        startup_errors.append(f"wikidata: disabled, {exc}")
+        logger.warning("wikidata source disabled: %s", exc)
+        return
+    cfg = settings.wikidata
+    source = WikidataSource(
+        client,
+        entity=cfg.entity,
+        cache_ttl_s=cfg.cache_ttl_s,
+        retry_after_s=cfg.retry_after_s,
+    )
+    registry.register(source)
+    app.state.wikidata_source = source
+    try:
+        await source.startup()
+    except Exception as exc:  # noqa: BLE001 - stay up; the card is fetched on first use
+        startup_errors.append(f"wikidata: {exc}")
+        logger.warning("wikidata source startup failed: %s", exc)
 
 
 def create_app(

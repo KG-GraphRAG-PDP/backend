@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from app.core.config import GraphDBSettings, Settings
+from app.core.config import GraphDBSettings, Settings, WikidataSettings
 
 
 @pytest.mark.parametrize(
@@ -50,3 +50,37 @@ def test_nested_env_vars(monkeypatch):
 
 def test_blank_username_means_no_auth():
     assert GraphDBSettings(username="").username is None
+
+
+def test_wikidata_defaults():
+    cfg = Settings(_env_file=None).wikidata
+    assert cfg.endpoint == "https://query.wikidata.org/sparql"
+    assert cfg.entity == "Q129566676"
+    assert cfg.user_agent is None
+    assert (cfg.timeout_s, cfg.cache_ttl_s, cfg.retry_after_s) == (20, 21_600, 60)
+
+
+def test_wikidata_env_vars(monkeypatch):
+    monkeypatch.setenv("WIKIDATA__USER_AGENT", "  MyApp/1.0 (contact: me@example.org)  ")
+    monkeypatch.setenv("WIKIDATA__ENTITY", "Q42")
+    monkeypatch.setenv("WIKIDATA__CACHE_TTL_S", "60")
+    cfg = Settings(_env_file=None).wikidata
+    assert cfg.user_agent == "MyApp/1.0 (contact: me@example.org)"
+    assert cfg.entity == "Q42"
+    assert cfg.cache_ttl_s == 60
+
+
+def test_wikidata_blank_user_agent_is_unset():
+    assert WikidataSettings(user_agent="   ").user_agent is None
+
+
+@pytest.mark.parametrize("entity", ["P31", "Q", "q42", "Q1 } DROP ALL", "wd:Q42"])
+def test_wikidata_rejects_bad_entity(entity):
+    with pytest.raises(ValidationError):
+        WikidataSettings(entity=entity)
+
+
+@pytest.mark.parametrize("endpoint", ["query.wikidata.org/sparql", "ftp://x/sparql", ""])
+def test_wikidata_rejects_bad_endpoint(endpoint):
+    with pytest.raises(ValidationError):
+        WikidataSettings(endpoint=endpoint)

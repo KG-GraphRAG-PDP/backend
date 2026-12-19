@@ -1,0 +1,422 @@
+{
+  "head" : {
+    "vars" : [ "property", "propertyLabel", "statement", "value", "valueLabel", "qualifier", "qualifierLabel", "qualifierValue", "qualifierValueLabel" ]
+  },
+  "results" : {
+    "bindings" : [ {
+      "statement" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/statement/Q129566676-2059BA66-C78C-4735-8A5C-62BFD84E2BBE"
+      },
+      "property" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/P996"
+      },
+      "value" : {
+        "type" : "uri",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/UU%20Nomor%2027%20Tahun%202022%20Tentang%20Perlindungan%20Data%20Pribadi.pdf"
+      },
+      "propertyLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "berkas dokumen di Wikimedia Commons"
+      },
+      "valueLabel" : {
+        "type" : "literal",
+        "value" : "http://commons.wikimedia.org/wiki/Special:FilePath/UU%20Nomor%2027%20Tahun%202022%20Tentang%20Perlindungan%20Data%20Pribadi.pdf"
+      }
+    }, {
+      "statement" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/statement/Q129566676-45243237-7F89-4D3D-ACF4-5934A3A65BF4"
+      },
+      "property" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/P7589"
+      },
+      "value" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#dateTime",
+        "type" : "literal",
+        "value" : "2022-10-17T00:00:00Z"
+      },
+      "propertyLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "tanggal disahkan"
+      },
+      "valueLabel" : {
+        "type" : "literal",
+        "value" : "2022-10-17T00:00:00Z"
+      }
+    }, {
+      "statement" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/statement/Q129566676-4FD73AD8-CCD0-4296-95AC-8D688E518ABD"
+      },
+      "property" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/P7588"
+      },
+      "value" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#dateTime",
+        "type" : "literal",
+        "value" : "2022-10-17T00:00:00Z"
+      },
+      "propertyLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "tanggal mulai berlaku"
+      },
+      "valueLabel" : {
+        "type" : "literal",
+        "value" : "2022-10-17T00:00:00Z"
+      }
+    }, {
+      "statement" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/statement/Q129566676-722DFDC4-4524-4B80-AEDA-A536C32B51A2"
+      },
+      "property" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/P577"
+      },
+      "value" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#dateTime",
+        "type" : "literal",
+        "value" : "2022-10-17T00:00:00Z"
+      },
+      "propertyLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "tanggal terbit"
+      },
+      "valueLabel" : {
+        "type" : "literal",
+        "value" : "2022-10-17T00:00:00Z"
+      }
+    }, {
+      "statement" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/statement/Q129566676-C343A8B5-5CF6-4F08-A04C-C06C50D642B7"
+      },
+      "property" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/P1001"
+      },
+      "value" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q252"
+      },
+      "propertyLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "berlaku di yurisdiksi"
+      },
+      "valueLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "Indonesia"
+      }
+    }, {
+      "statement" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/statement/Q129566676-C9570880-80D1-4EF7-844F-E458685150C2"
+      },
+      "property" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/P31"
+      },
+      "value" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q19752986"
+      },
+      "propertyLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "adalah"
+      },
+      "valueLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "Undang-Undang Republik Indonesia"
+      }
+    }, {
+      "statement" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/statement/Q129566676-8C0E9D01-F95E-493C-85FA-14F9C454FABE"
+      },
+      "property" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/P953"
+      },
+      "value" : {
+        "type" : "uri",
+        "value" : "https://bphn.jdihn.go.id/dokumen/view?id=89838"
+      },
+      "propertyLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "alamat konten penuh"
+      },
+      "valueLabel" : {
+        "type" : "literal",
+        "value" : "https://bphn.jdihn.go.id/dokumen/view?id=89838"
+      },
+      "qualifierValue" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "Undang-Undang Nomor 27 Tahun 2022 Tentang Pelindungan Data Pribadi"
+      },
+      "qualifier" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/P1476"
+      },
+      "qualifierLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "judul"
+      },
+      "qualifierValueLabel" : {
+        "type" : "literal",
+        "value" : "Undang-Undang Nomor 27 Tahun 2022 Tentang Pelindungan Data Pribadi"
+      }
+    }, {
+      "statement" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/statement/Q129566676-8C0E9D01-F95E-493C-85FA-14F9C454FABE"
+      },
+      "property" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/P953"
+      },
+      "value" : {
+        "type" : "uri",
+        "value" : "https://bphn.jdihn.go.id/dokumen/view?id=89838"
+      },
+      "propertyLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "alamat konten penuh"
+      },
+      "valueLabel" : {
+        "type" : "literal",
+        "value" : "https://bphn.jdihn.go.id/dokumen/view?id=89838"
+      },
+      "qualifierValue" : {
+        "type" : "uri",
+        "value" : "https://bphn.jdihn.go.id/common/dokumen/2022uu027.pdf"
+      },
+      "qualifier" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/P4945"
+      },
+      "qualifierLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "URL unduhan"
+      },
+      "qualifierValueLabel" : {
+        "type" : "literal",
+        "value" : "https://bphn.jdihn.go.id/common/dokumen/2022uu027.pdf"
+      }
+    }, {
+      "statement" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/statement/Q129566676-8C0E9D01-F95E-493C-85FA-14F9C454FABE"
+      },
+      "property" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/P953"
+      },
+      "value" : {
+        "type" : "uri",
+        "value" : "https://bphn.jdihn.go.id/dokumen/view?id=89838"
+      },
+      "propertyLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "alamat konten penuh"
+      },
+      "valueLabel" : {
+        "type" : "literal",
+        "value" : "https://bphn.jdihn.go.id/dokumen/view?id=89838"
+      },
+      "qualifierValue" : {
+        "type" : "uri",
+        "value" : "https://bphn.jdihn.go.id/common/dokumen/ab2022uu027.pdf"
+      },
+      "qualifier" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/P4945"
+      },
+      "qualifierLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "URL unduhan"
+      },
+      "qualifierValueLabel" : {
+        "type" : "literal",
+        "value" : "https://bphn.jdihn.go.id/common/dokumen/ab2022uu027.pdf"
+      }
+    }, {
+      "statement" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/statement/Q129566676-B6550C6E-E2CF-4452-897B-41A010BE6FE8"
+      },
+      "property" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/P953"
+      },
+      "value" : {
+        "type" : "uri",
+        "value" : "https://peraturan.bpk.go.id/Details/229798"
+      },
+      "propertyLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "alamat konten penuh"
+      },
+      "valueLabel" : {
+        "type" : "literal",
+        "value" : "https://peraturan.bpk.go.id/Details/229798"
+      },
+      "qualifierValue" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "Undang-undang (UU) Nomor 27 Tahun 2022 tentang Pelindungan Data Pribadi"
+      },
+      "qualifier" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/P1476"
+      },
+      "qualifierLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "judul"
+      },
+      "qualifierValueLabel" : {
+        "type" : "literal",
+        "value" : "Undang-undang (UU) Nomor 27 Tahun 2022 tentang Pelindungan Data Pribadi"
+      }
+    }, {
+      "statement" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/statement/Q129566676-B6550C6E-E2CF-4452-897B-41A010BE6FE8"
+      },
+      "property" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/P953"
+      },
+      "value" : {
+        "type" : "uri",
+        "value" : "https://peraturan.bpk.go.id/Details/229798"
+      },
+      "propertyLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "alamat konten penuh"
+      },
+      "valueLabel" : {
+        "type" : "literal",
+        "value" : "https://peraturan.bpk.go.id/Details/229798"
+      },
+      "qualifierValue" : {
+        "type" : "uri",
+        "value" : "https://peraturan.bpk.go.id/Download/224884/UU%20Nomor%2027%20Tahun%202022.pdf"
+      },
+      "qualifier" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/P4945"
+      },
+      "qualifierLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "URL unduhan"
+      },
+      "qualifierValueLabel" : {
+        "type" : "literal",
+        "value" : "https://peraturan.bpk.go.id/Download/224884/UU%20Nomor%2027%20Tahun%202022.pdf"
+      }
+    }, {
+      "statement" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/statement/Q129566676-D298B02E-BA7F-4130-9C65-3124ACCEFCCD"
+      },
+      "property" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/P1891"
+      },
+      "value" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/Q3318231"
+      },
+      "propertyLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "penanda tangan"
+      },
+      "valueLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "Joko Widodo"
+      },
+      "qualifierValue" : {
+        "datatype" : "http://www.w3.org/2001/XMLSchema#dateTime",
+        "type" : "literal",
+        "value" : "2022-10-17T00:00:00Z"
+      },
+      "qualifier" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/P585"
+      },
+      "qualifierLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "pada waktu"
+      },
+      "qualifierValueLabel" : {
+        "type" : "literal",
+        "value" : "2022-10-17T00:00:00Z"
+      }
+    }, {
+      "statement" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/statement/Q129566676-D9954E1A-3954-437C-843B-E2ACD011F518"
+      },
+      "property" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/P953"
+      },
+      "value" : {
+        "type" : "uri",
+        "value" : "https://peraturan.go.id/id/uu-no-27-tahun-2022"
+      },
+      "propertyLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "alamat konten penuh"
+      },
+      "valueLabel" : {
+        "type" : "literal",
+        "value" : "https://peraturan.go.id/id/uu-no-27-tahun-2022"
+      },
+      "qualifierValue" : {
+        "type" : "uri",
+        "value" : "https://peraturan.go.id/files/Salinan+UU+Nomor+27+Tahun+2022.pdf"
+      },
+      "qualifier" : {
+        "type" : "uri",
+        "value" : "http://www.wikidata.org/entity/P4945"
+      },
+      "qualifierLabel" : {
+        "xml:lang" : "id",
+        "type" : "literal",
+        "value" : "URL unduhan"
+      },
+      "qualifierValueLabel" : {
+        "type" : "literal",
+        "value" : "https://peraturan.go.id/files/Salinan+UU+Nomor+27+Tahun+2022.pdf"
+      }
+    } ]
+  }
+}

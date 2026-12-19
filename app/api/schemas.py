@@ -29,6 +29,7 @@ class SourceOut(BaseModel):
     row_count: int
     rows: list[dict[str, str]] = Field(default_factory=list)
     error: str | None = None
+    warning: str | None = None
     elapsed_ms: int
 
 
@@ -58,6 +59,7 @@ class QueryResponse(BaseModel):
                     row_count=len(r.rows),
                     rows=r.rows if include_rows else [],
                     error=r.error,
+                    warning=r.warning,
                     elapsed_ms=r.elapsed_ms,
                 )
                 for r in answer.results

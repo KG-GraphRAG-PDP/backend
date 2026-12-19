@@ -2,7 +2,7 @@
 
 Environment variables use ``__`` as the nested delimiter, e.g.
 ``GRAPHDB__QUERY_ENDPOINT`` -> ``settings.graphdb.query_endpoint``.
-Groups so far: GraphDB, Gemini, pipeline, API. Wikidata and direct SPARQL (§7) come later.
+Groups: GraphDB, Wikidata, Gemini, pipeline, direct SPARQL, API (§7).
 """
 
 from __future__ import annotations
@@ -44,6 +44,46 @@ class GraphDBSettings(BaseModel):
     @classmethod
     def _blank_username_is_none(cls, value: str | None) -> str | None:
         return value or None
+
+
+WIKIDATA_ENTITY_RE = re.compile(r"Q\d+")  # use with fullmatch()
+
+
+class WikidataSettings(BaseModel):
+    endpoint: str = "https://query.wikidata.org/sparql"
+    entity: str = "Q129566676"
+    # Wikidata asks every client for a descriptive User-Agent with contact info, e.g.
+    # "UU-PDP-GraphRAG/0.2 (contact: you@example.com)". Unset -> the Wikidata source is disabled.
+    user_agent: str | None = None
+    timeout_s: float = Field(default=20, gt=0)
+    # How long a fetched entity card counts as fresh.
+    cache_ttl_s: float = Field(default=21_600, ge=0)
+    # After a failed refresh, wait this long before asking Wikidata again. Meanwhile the
+    # last good card is served (or the source reports itself down if there is none).
+    retry_after_s: float = Field(default=60, ge=0)
+
+    @field_validator("endpoint")
+    @classmethod
+    def _validate_endpoint(cls, value: str) -> str:
+        value = value.strip()
+        if not re.match(r"^https?://[^\s/]+(?:/\S*)?$", value):
+            raise ValueError("WIKIDATA__ENDPOINT must be an http(s) URL")
+        return value
+
+    @field_validator("entity")
+    @classmethod
+    def _validate_entity(cls, value: str) -> str:
+        value = value.strip()
+        if not WIKIDATA_ENTITY_RE.fullmatch(value):
+            raise ValueError("WIKIDATA__ENTITY must be a Wikidata item id such as Q129566676")
+        return value
+
+    @field_validator("user_agent", mode="before")
+    @classmethod
+    def _blank_user_agent_is_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value.strip() if isinstance(value, str) else value
 
 
 LLMRole = Literal["planner", "sparql", "synthesizer"]
@@ -128,6 +168,7 @@ class Settings(BaseSettings):
 
     log_level: str = "INFO"
     graphdb: GraphDBSettings = GraphDBSettings()
+    wikidata: WikidataSettings = WikidataSettings()
     gemini: GeminiSettings = GeminiSettings()
     pipeline: PipelineSettings = PipelineSettings()
     sparql: SparqlSettings = SparqlSettings()
