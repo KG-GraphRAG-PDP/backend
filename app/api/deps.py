@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import secrets
+
 from fastapi import Request
 
 from app.core.config import Settings
-from app.core.errors import PipelineUnavailableError
+from app.core.errors import PipelineUnavailableError, UnauthorizedError
 from app.pipeline.orchestrator import GraphRAGPipeline
 from app.sparql.client import AsyncSparqlClient
 
@@ -28,3 +30,15 @@ def get_pipeline(request: Request) -> GraphRAGPipeline:
         errors = getattr(request.app.state, "startup_errors", []) or ["not initialised"]
         raise PipelineUnavailableError("query pipeline unavailable: " + "; ".join(errors))
     return pipeline
+
+
+def require_api_key(request: Request) -> None:
+    """Enforce ``X-API-Key`` when ``API__API_KEY`` is set; a no-op otherwise."""
+    expected = request.app.state.settings.api.api_key
+    if expected is None:
+        return
+    supplied = request.headers.get("x-api-key", "")
+    if not secrets.compare_digest(
+        supplied.encode("utf-8"), expected.get_secret_value().encode("utf-8")
+    ):
+        raise UnauthorizedError("missing or invalid X-API-Key header")

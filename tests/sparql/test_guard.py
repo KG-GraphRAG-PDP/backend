@@ -94,3 +94,27 @@ def test_ensure_select_rejects_update():
 )
 def test_strip_code_fences(text):
     assert strip_code_fences(text) == "SELECT * WHERE { ?s ?p ?o }"
+
+
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT * WHERE { SERVICE <http://example.org/sparql> { ?s ?p ?o } }",
+        "SELECT * WHERE { ?a ?b ?c OPTIONAL { SERVICE SILENT <http://x/> { ?s ?p ?o } } }",
+        "SELECT * WHERE { { ?a ?b ?c } UNION { SERVICE <http://x/> { ?s ?p ?o } } }",
+        "ASK { FILTER EXISTS { SERVICE <http://x/> { ?s ?p ?o } } }",
+        "CONSTRUCT { ?s ?p ?o } WHERE { SERVICE <http://x/> { ?s ?p ?o } }",
+    ],
+)
+def test_rejects_service_anywhere(query):
+    with pytest.raises(InvalidSparqlError, match="SERVICE"):
+        inspect_query(query)
+
+
+def test_service_rejected_for_llm_queries_too():
+    with pytest.raises(InvalidSparqlError, match="SERVICE"):
+        ensure_select_with_limit("SELECT * WHERE { SERVICE <http://x/> { ?s ?p ?o } }", limit=5)
+
+
+def test_service_as_plain_iri_text_is_fine():
+    assert inspect_query('SELECT * WHERE { ?s ?p "SERVICE <http://x/>" }') == "SELECT"

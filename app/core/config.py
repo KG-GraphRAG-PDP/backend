@@ -97,8 +97,25 @@ class PipelineSettings(BaseModel):
     max_query_chars: int = Field(default=1000, ge=3)
 
 
+class SparqlSettings(BaseModel):
+    """Limits for the direct SPARQL endpoint (POST /api/v1/sparql)."""
+
+    max_query_chars: int = Field(default=20_000, gt=0)
+    default_limit: int = Field(default=1000, gt=0)  # appended to SELECT queries without LIMIT
+
+
 class ApiSettings(BaseModel):
     cors_origins: list[str] = ["http://localhost:5173", "http://localhost:3000"]
+    # When set, POST /api/v1/sparql requires the header "X-API-Key: <value>".
+    api_key: SecretStr | None = None
+    direct_sparql_enabled: bool = True
+
+    @field_validator("api_key", mode="before")
+    @classmethod
+    def _blank_key_is_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
 
 class Settings(BaseSettings):
@@ -113,6 +130,7 @@ class Settings(BaseSettings):
     graphdb: GraphDBSettings = GraphDBSettings()
     gemini: GeminiSettings = GeminiSettings()
     pipeline: PipelineSettings = PipelineSettings()
+    sparql: SparqlSettings = SparqlSettings()
     api: ApiSettings = ApiSettings()
 
 

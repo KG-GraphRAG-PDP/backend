@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.main import create_app
 from tests.conftest import ENDPOINT, make_settings
-from tests.sparql.test_graphdb_check import fake_graphdb
+from tests.sources.test_graphdb_connection import fake_graphdb
 
 
 @pytest.fixture

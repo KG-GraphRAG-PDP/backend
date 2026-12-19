@@ -8,7 +8,8 @@ import pytest
 import respx
 
 from app.core.errors import SparqlEndpointError, SparqlQueryRejectedError, SparqlTimeoutError
-from app.sparql.graphdb import build_graphdb_client
+from app.sources.graphdb.connection import build_graphdb_client
+from app.sparql.client import AsyncSparqlClient
 from app.sparql.results import Term
 from tests.conftest import ENDPOINT, make_settings
 
@@ -147,3 +148,46 @@ async def test_error_messages_never_contain_password(http):
             await client.ask()
     assert "s3cret" not in str(excinfo.value)
     assert "s3cret" not in repr(settings)
+
+
+GRAPHDB_EVAL_ERROR = "Query evaluation error: Unknown function 'http://example.org/nofn#nope'"
+GRAPHDB_TIMEOUT = "Query interrupted: Query evaluation took too long"
+
+
+@respx.mock
+async def test_graphdb_evaluation_error_is_query_rejected(graphdb):
+    respx.post(ENDPOINT).respond(500, text=GRAPHDB_EVAL_ERROR + "\n")
+    with pytest.raises(SparqlQueryRejectedError) as excinfo:
+        await graphdb.select("SELECT * WHERE { ?s ?p ?o }")
+    assert excinfo.value.status_code == 500  # GraphDB's own status kept for diagnostics
+    assert excinfo.value.body.strip() == GRAPHDB_EVAL_ERROR
+
+
+@respx.mock
+async def test_graphdb_query_interrupted_is_timeout(graphdb):
+    respx.post(ENDPOINT).respond(503, text=GRAPHDB_TIMEOUT)
+    with pytest.raises(SparqlTimeoutError, match="took too long"):
+        await graphdb.select("SELECT * WHERE { ?s ?p ?o }")
+
+
+@respx.mock
+async def test_other_5xx_stays_endpoint_error(graphdb):
+    respx.post(ENDPOINT).respond(500, text="java.lang.OutOfMemoryError: Java heap space")
+    with pytest.raises(SparqlEndpointError, match="500"):
+        await graphdb.ask()
+
+
+@respx.mock
+async def test_prefix_must_be_at_start(graphdb):
+    # the phrase appearing elsewhere in a server error does not make it the query's fault
+    respx.post(ENDPOINT).respond(500, text="Internal error while logging: Query evaluation error")
+    with pytest.raises(SparqlEndpointError):
+        await graphdb.ask()
+
+
+@respx.mock
+async def test_generic_client_without_prefixes_keeps_plain_5xx_mapping(http):
+    client = AsyncSparqlClient(ENDPOINT, http=http)
+    respx.post(ENDPOINT).respond(500, text=GRAPHDB_EVAL_ERROR)
+    with pytest.raises(SparqlEndpointError):
+        await client.ask()

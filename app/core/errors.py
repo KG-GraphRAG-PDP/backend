@@ -49,3 +49,11 @@ class AllSourcesFailedError(Exception):
 
 class PipelineUnavailableError(Exception):
     """The question-answering pipeline was not built at startup (e.g. missing API key)."""
+
+
+class UnsupportedMediaTypeError(Exception):
+    """The request body has a content type the endpoint does not accept."""
+
+
+class UnauthorizedError(Exception):
+    """A required API key is missing or wrong."""

@@ -13,7 +13,7 @@ from langchain_core.language_models import BaseChatModel
 
 from app.api.error_handlers import register_error_handlers
 from app.api.middleware import RequestIdMiddleware
-from app.api.routers import health, query
+from app.api.routers import health, query, sparql
 from app.core.config import LLMRole, Settings, get_settings
 from app.core.errors import LLMError
 from app.core.logging import configure_logging
@@ -24,7 +24,7 @@ from app.pipeline.retriever import Retriever
 from app.pipeline.synthesizer import Synthesizer
 from app.sources.base import SourceRegistry
 from app.sources.graphdb import GraphDBSource
-from app.sparql.graphdb import (
+from app.sources.graphdb.connection import (
     build_graphdb_client,
     check_graphdb,
     load_ontology_query,
@@ -104,11 +104,15 @@ def create_app(
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        # Let browser clients read the diagnostic response headers.
+        expose_headers=["X-Request-ID", "X-Query-Form", "X-Elapsed-Ms"],
     )
     app.add_middleware(RequestIdMiddleware)
     register_error_handlers(app)
     app.include_router(health.router)
     app.include_router(query.router)
+    if settings.api.direct_sparql_enabled:  # disabled -> the route does not exist (404)
+        app.include_router(sparql.router)
     return app
 
 

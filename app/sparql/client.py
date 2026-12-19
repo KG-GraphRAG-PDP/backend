@@ -39,13 +39,21 @@ class AsyncSparqlClient:
         headers: dict[str, str] | None = None,
         timeout_s: float = 30.0,
         extra_params: dict[str, str] | None = None,
+        query_error_prefixes: tuple[str, ...] = (),
+        timeout_prefixes: tuple[str, ...] = (),
     ) -> None:
+        """``query_error_prefixes`` / ``timeout_prefixes``: body prefixes by which this endpoint
+        marks a 5xx response as the query's fault or as its own query timeout. Such responses
+        raise ``SparqlQueryRejectedError`` / ``SparqlTimeoutError`` instead of
+        ``SparqlEndpointError``."""
         self.endpoint = endpoint
         self._http = http
         self._auth = httpx.BasicAuth(*auth) if auth else None
         self._headers = dict(headers or {})
         self._timeout_s = timeout_s
         self._extra_params = dict(extra_params or {})
+        self._query_error_prefixes = query_error_prefixes
+        self._timeout_prefixes = timeout_prefixes
 
     @property
     def display_endpoint(self) -> str:
@@ -102,12 +110,12 @@ class AsyncSparqlClient:
 
     async def construct_turtle(self, query: str) -> str:
         response = await self.raw(query, TURTLE)
-        self._raise_for_status(response)
+        self.raise_for_status(response)
         return response.text
 
     async def _json(self, query: str) -> dict:
         response = await self.raw(query, SPARQL_JSON)
-        self._raise_for_status(response)
+        self.raise_for_status(response)
         try:
             return response.json()
         except (json.JSONDecodeError, UnicodeDecodeError) as exc:
@@ -115,12 +123,25 @@ class AsyncSparqlClient:
                 f"SPARQL endpoint {self.display_endpoint} returned invalid JSON"
             ) from exc
 
-    def _raise_for_status(self, response: httpx.Response) -> None:
+    def raise_for_status(self, response: httpx.Response) -> None:
+        """Map an error response to a domain exception.
+
+        4xx, or 5xx whose body starts with a query-error prefix -> SparqlQueryRejectedError
+        (the query is at fault); 5xx with a timeout prefix -> SparqlTimeoutError;
+        any other 5xx -> SparqlEndpointError.
+        """
         status = response.status_code
+        if status < 400:
+            return
+        text = response.text.strip()
         if status >= 500:
-            raise SparqlEndpointError(
-                f"SPARQL endpoint {self.display_endpoint} failed ({status}): "
-                f"{response.text.strip()[:500]}"
-            )
-        if status >= 400:
-            raise SparqlQueryRejectedError(status, response.text)
+            # str.startswith(()) is False, so an endpoint without prefixes keeps plain 5xx mapping.
+            if text.startswith(self._timeout_prefixes):
+                raise SparqlTimeoutError(
+                    f"SPARQL endpoint {self.display_endpoint} stopped the query: {text[:500]}"
+                )
+            if not text.startswith(self._query_error_prefixes):
+                raise SparqlEndpointError(
+                    f"SPARQL endpoint {self.display_endpoint} failed ({status}): {text[:500]}"
+                )
+        raise SparqlQueryRejectedError(status, response.text)

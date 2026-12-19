@@ -1,4 +1,7 @@
-"""GraphDB client construction and a connection/content self-check."""
+"""GraphDB connection: client construction and the connection/content self-check.
+
+Used by GraphDBSource, GET /health, GET /health/graphdb and scripts/check_graphdb.py.
+"""
 
 from __future__ import annotations
 
@@ -18,7 +21,13 @@ from app.sparql.client import AsyncSparqlClient
 
 logger = logging.getLogger(__name__)
 
-ONTOLOGY_QUERY_PATH = Path(__file__).resolve().parent.parent / "queries" / "ontology.rq"
+ONTOLOGY_QUERY_PATH = Path(__file__).resolve().parent / "queries" / "ontology.rq"
+
+# How GraphDB marks 5xx responses that are not server failures (checked against GraphDB):
+#   500 "Query evaluation error: Unknown function ..."   -> the query is at fault
+#   503 "Query interrupted: Query evaluation took too long" -> GraphDB's query timeout
+GRAPHDB_QUERY_ERROR_PREFIXES = ("Query evaluation error",)
+GRAPHDB_TIMEOUT_PREFIXES = ("Query interrupted",)
 
 UU_PDP_IRI = "https://example.org/uu/data/2022/27"
 UU_CLASS_IRI = "https://example.org/uu/ontology#UndangUndang"
@@ -44,6 +53,8 @@ def build_graphdb_client(settings: Settings, http: httpx.AsyncClient) -> AsyncSp
         auth=auth,
         timeout_s=cfg.query_timeout_s + 5,
         extra_params={"infer": "true", "timeout": str(cfg.query_timeout_s)},
+        query_error_prefixes=GRAPHDB_QUERY_ERROR_PREFIXES,
+        timeout_prefixes=GRAPHDB_TIMEOUT_PREFIXES,
     )
 
 
@@ -123,7 +134,9 @@ async def check_graphdb(client: AsyncSparqlClient, ontology_query: str) -> Graph
         check_reachable(client),
         _run_check("triple_count", COUNT_TRIPLES, count_triples),
         _run_check("uu_pdp_loaded", ASK_UU_PDP, uu_pdp_loaded),
-        _run_check("ontology_schema", "CONSTRUCT app/queries/ontology.rq", ontology_schema),
+        _run_check(
+            "ontology_schema", "CONSTRUCT app/sources/graphdb/queries/ontology.rq", ontology_schema
+        ),
     )
     status = GraphDBStatus(
         endpoint=client.display_endpoint,

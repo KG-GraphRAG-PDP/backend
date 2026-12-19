@@ -6,8 +6,8 @@ import httpx
 import pytest
 
 from app.core.config import ApiSettings, GraphDBSettings, Settings
+from app.sources.graphdb.connection import build_graphdb_client
 from app.sparql.client import AsyncSparqlClient
-from app.sparql.graphdb import build_graphdb_client
 
 ENDPOINT = "http://graphdb.test:7200/repositories/uu-pdp"
 

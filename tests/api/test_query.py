@@ -10,11 +10,16 @@ from fastapi.testclient import TestClient
 from app.api.deps import get_pipeline
 from app.core.errors import AllSourcesFailedError, LLMError
 from app.main import create_app
-from app.sparql.graphdb import ASK_NONEMPTY, ASK_UU_PDP, COUNT_TRIPLES, load_ontology_query
+from app.sources.graphdb.connection import (
+    ASK_NONEMPTY,
+    ASK_UU_PDP,
+    COUNT_TRIPLES,
+    load_ontology_query,
+)
 from tests.conftest import ENDPOINT, make_settings
 from tests.fakes import ScriptedChatModel
+from tests.sources.test_graphdb_connection import count_json
 from tests.sources.test_graphdb_source import ROWS_JSON, SCHEMA_TTL, VALID
-from tests.sparql.test_graphdb_check import count_json
 
 ONTOLOGY_QUERY = load_ontology_query()
 QUESTION = "Apa saja kewajiban Prosesor Data Pribadi?"

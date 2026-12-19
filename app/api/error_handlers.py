@@ -15,12 +15,16 @@ from app.core.errors import (
     SparqlEndpointError,
     SparqlQueryRejectedError,
     SparqlTimeoutError,
+    UnauthorizedError,
+    UnsupportedMediaTypeError,
 )
 from app.core.logging import request_id_var
 
 logger = logging.getLogger(__name__)
 
 STATUS_BY_ERROR: dict[type[Exception], int] = {
+    UnauthorizedError: 401,
+    UnsupportedMediaTypeError: 415,
     InvalidSparqlError: 400,
     SparqlQueryRejectedError: 400,
     SparqlTimeoutError: 504,

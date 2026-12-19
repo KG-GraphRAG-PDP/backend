@@ -8,13 +8,13 @@ import respx
 
 from app.pipeline.models import SourceTask
 from app.sources.graphdb import GraphDBSource
+from app.sources.graphdb.connection import load_ontology_query
 from app.sources.graphdb.prompts import (
     FEW_SHOT_EXAMPLES,
     LAW_IRI,
     PREFIXES,
     add_missing_prefixes,
 )
-from app.sparql.graphdb import load_ontology_query
 from app.sparql.guard import ensure_select_with_limit
 from app.sparql.results import Term
 from tests.conftest import ENDPOINT
@@ -237,3 +237,27 @@ async def test_budget_shared_by_fix_attempts(graphdb):
     assert result.error is not None
     assert "SPARQL fix" in result.error
     assert len(llm.calls) <= 3
+
+
+@respx.mock
+async def test_graphdb_evaluation_error_triggers_fix_loop(graphdb):
+    llm = ScriptedChatModel(responses=[VALID, VALID])
+    respx.post(ENDPOINT).mock(
+        side_effect=[
+            httpx.Response(500, text="Query evaluation error: Unknown function 'uu:nope'"),
+            httpx.Response(200, json=ROWS_JSON),
+        ]
+    )
+    result = await make_source(graphdb, llm).retrieve(TASK)
+    assert result.error is None
+    assert result.fix_attempts == 1
+    assert "Query evaluation error: Unknown function" in llm.prompt_text(1)
+
+
+@respx.mock
+async def test_graphdb_query_timeout_is_not_sent_to_the_llm(graphdb):
+    llm = ScriptedChatModel(responses=[VALID])
+    respx.post(ENDPOINT).respond(503, text="Query interrupted: Query evaluation took too long")
+    result = await make_source(graphdb, llm).retrieve(TASK)
+    assert "took too long" in result.error
+    assert len(llm.calls) == 1  # a timeout is not a query bug: no fix attempt

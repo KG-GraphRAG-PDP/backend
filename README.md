@@ -70,6 +70,9 @@ Then edit `.env`. The settings you usually need to change:
 | `GEMINI__REASONING_EFFORT` | empty (model default) | `low` / `medium` / `high`; lower is faster |
 | `PIPELINE__SOURCE_TIMEOUT_S` | `45` | Time limit for SPARQL generation, fixes and GraphDB together |
 | `API__CORS_ORIGINS` | `["http://localhost:5173","http://localhost:3000"]` | Frontend origins allowed by CORS |
+| `API__API_KEY` | empty | When set, `/api/v1/sparql` requires the header `X-API-Key: <value>` |
+| `API__DIRECT_SPARQL_ENABLED` | `true` | `false` removes `/api/v1/sparql` (it then returns `404`) |
+| `SPARQL__DEFAULT_LIMIT` | `1000` | `LIMIT` added to direct SELECT queries that have none |
 
 `.env.example` lists every variable with a short explanation. `.env` is gitignored, so keep
 your API key there and never commit it.
@@ -100,7 +103,7 @@ failed, and `/health` reports `degraded`.
 | Method | Path | Status | Description |
 |---|---|---|---|
 | `POST` | `/api/v1/query` | Available | Answers a natural-language question about UU PDP with the GraphRAG pipeline. Returns the answer, cited references, and per source the SPARQL that was run and its rows. |
-| `POST` | `/api/v1/sparql` | **Planned** (not implemented yet) | Runs a raw SPARQL query on GraphDB and returns GraphDB's response unchanged. Read-only: SPARQL Update is rejected. Does not use the LLM. |
+| `POST` | `/api/v1/sparql` | Available | Runs a raw SPARQL query on GraphDB only (no Gemini, no Wikidata) and returns GraphDB's response unchanged. Read-only: SPARQL Update and `SERVICE` are rejected. |
 | `GET` | `/health` | Available | Quick liveness check: one `ASK` query to GraphDB. Reports `ok` or `degraded`. |
 | `GET` | `/health/graphdb` | Available | Full GraphDB self-check (connectivity, triple count, UU PDP data loaded, ontology schema), with the value and duration of each check. |
 
@@ -115,14 +118,18 @@ request id is also in the `X-Request-ID` response header and in the server log.
 
 | Status | When |
 |---|---|
-| `422` | Invalid request body (for example a `query` shorter than 3 or longer than 1000 characters) |
-| `502` | Gemini failed, or every knowledge source failed (`detail` says which and why) |
+| `400` | `/api/v1/sparql`: invalid SPARQL, SPARQL Update, `SERVICE`, or GraphDB rejected or could not evaluate the query, e.g. an unknown function (GraphDB's message is in `detail`) |
+| `401` | `/api/v1/sparql`: missing or wrong `X-API-Key` (only when `API__API_KEY` is set) |
+| `415` | `/api/v1/sparql`: `Content-Type` is not `application/sparql-query` or `application/json` |
+| `422` | `/api/v1/query`: invalid request body (for example a `query` shorter than 3 or longer than 1000 characters) |
+| `502` | Gemini failed, every knowledge source failed, or GraphDB is unreachable / failed with a server error (`detail` says which and why) |
 | `503` | The query pipeline is not available (usually `GEMINI__API_KEY` is not set) |
+| `504` | `/api/v1/sparql`: the query ran longer than `GRAPHDB__QUERY_TIMEOUT_S` (stopped by GraphDB, or no answer in time) |
 
 ## Testing the endpoints with curl
 
 The examples assume the server runs on `localhost:8000` and use bash syntax (Git Bash, WSL,
-Linux, macOS). Notes for PowerShell are at the end of this section.
+Linux, macOS).
 
 ### `GET /health`
 
@@ -151,7 +158,7 @@ curl http://localhost:8000/health/graphdb
     { "name": "reachable",       "ok": true, "value": true, "elapsed_ms": 841,  "error": null, "description": "ASK { ?s ?p ?o }" },
     { "name": "triple_count",    "ok": true, "value": 6196, "elapsed_ms": 847,  "error": null, "description": "SELECT (COUNT(*) AS ?n) WHERE { ?s ?p ?o }" },
     { "name": "uu_pdp_loaded",   "ok": true, "value": true, "elapsed_ms": 663,  "error": null, "description": "ASK { <https://example.org/uu/data/2022/27> a ... }" },
-    { "name": "ontology_schema", "ok": true, "value": 219,  "elapsed_ms": 1741, "error": null, "description": "CONSTRUCT app/queries/ontology.rq" }
+    { "name": "ontology_schema", "ok": true, "value": 219,  "elapsed_ms": 1741, "error": null, "description": "CONSTRUCT app/sources/graphdb/queries/ontology.rq" }
   ],
   "elapsed_ms": 1929
 }
@@ -186,7 +193,43 @@ curl -X POST http://localhost:8000/api/v1/query \
 
 ### `POST /api/v1/sparql`
 
-Not implemented yet; requests currently return `404`.
+- **Body:** the raw query with `Content-Type: application/sparql-query`, or
+  `{"query": "..."}` with `Content-Type: application/json`.
+- **Response format:** SELECT and ASK return SPARQL results JSON
+  (`application/sparql-results+json`). CONSTRUCT and DESCRIBE return JSON-LD
+  (`application/ld+json`).
+- **Response headers:** `X-Query-Form` (`SELECT`, `ASK`, `CONSTRUCT` or `DESCRIBE`) and
+  `X-Elapsed-Ms` (time spent in GraphDB).
+- **Limits:** a SELECT without `LIMIT` gets `LIMIT 1000` (`SPARQL__DEFAULT_LIMIT`). Queries over
+  `SPARQL__MAX_QUERY_CHARS` (20,000) characters are rejected.
+- **Rejected before reaching GraphDB:** SPARQL Update (`INSERT`, `DELETE`, `DROP`, `LOAD`, …)
+  and `SERVICE` clauses. `SERVICE` would make GraphDB fetch any URL the caller names.
+
+SELECT, with the query as the raw body (`--data-binary` keeps the line breaks):
+
+```bash
+curl -X POST http://localhost:8000/api/v1/sparql \
+  -H "Content-Type: application/sparql-query" \
+  --data-binary 'PREFIX uu: <https://example.org/uu/ontology#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?norma ?label WHERE {
+  ?norma a uu:Kewajiban ; uu:applies_to uu:ProsesorDataPribadi ; rdfs:label ?label .
+}'
+```
+
+```json
+{
+  "head" : { "vars" : [ "norma", "label" ] },
+  "results" : {
+    "bindings" : [
+      {
+        "norma" : { "type" : "uri", "value" : "https://example.org/uu/data/2022/27/norma/pasal/29/ayat/1/kewajiban" },
+        "label" : { "xml:lang" : "id", "type" : "literal", "value" : "Kewajiban — Pasal 29 ayat (1)" }
+      }
+    ]
+  }
+}
+```
 
 ## Running the tests
 
@@ -211,10 +254,13 @@ app/
 ├── pipeline/               # planner -> retriever -> synthesizer -> orchestrator
 ├── sources/
 │   ├── base.py             # KnowledgeSource protocol and registry
-│   └── graphdb/            # text-to-SPARQL prompts, fix loop, rows -> context items
+│   └── graphdb/
+│       ├── connection.py   # GraphDB client setup and the four connection checks
+│       ├── source.py       # text-to-SPARQL, fix loop, rows -> context items
+│       ├── prompts.py      # SPARQL generation and fix prompts
+│       └── queries/ontology.rq  # CONSTRUCT that extracts the ontology schema for the LLM
 ├── llm/                    # Gemini model construction, synthesizer prompt
-├── sparql/                 # SPARQL client, safety guard, result parsing, GraphDB checks
-└── queries/ontology.rq     # CONSTRUCT that extracts the ontology schema for the LLM
+└── sparql/                 # generic SPARQL client, safety guard, result parsing
 scripts/check_graphdb.py    # CLI connection check
 tests/                      # mirrors app/; tests/integration needs the live services
 ```

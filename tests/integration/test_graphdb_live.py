@@ -11,8 +11,8 @@ import httpx
 import pytest
 
 from app.core.config import get_settings
+from app.sources.graphdb.connection import build_graphdb_client, check_graphdb, load_ontology_query
 from app.sources.graphdb.prompts import FEW_SHOT_EXAMPLES, add_missing_prefixes
-from app.sparql.graphdb import build_graphdb_client, check_graphdb, load_ontology_query
 from app.sparql.guard import ensure_select_with_limit
 
 pytestmark = [

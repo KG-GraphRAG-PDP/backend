@@ -6,8 +6,8 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 
 from app.api.deps import get_graphdb_client, get_ontology_query
+from app.sources.graphdb.connection import check_graphdb, check_reachable
 from app.sparql.client import AsyncSparqlClient
-from app.sparql.graphdb import check_graphdb, check_reachable
 
 router = APIRouter(tags=["health"])
 

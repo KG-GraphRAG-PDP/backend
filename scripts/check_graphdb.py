@@ -16,7 +16,7 @@ from pydantic import ValidationError
 
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
-from app.sparql.graphdb import (
+from app.sources.graphdb.connection import (
     GraphDBStatus,
     build_graphdb_client,
     check_graphdb,

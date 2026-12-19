@@ -8,6 +8,7 @@ from typing import Literal
 from pyparsing import ParseException
 from rdflib.plugins.sparql import prepareQuery
 from rdflib.plugins.sparql.parser import parseUpdate
+from rdflib.plugins.sparql.parserutils import CompValue
 
 from app.core.errors import InvalidSparqlError
 
@@ -39,13 +40,31 @@ def _parse(query: str, *, max_chars: int):
     if len(query) > max_chars:
         raise InvalidSparqlError(f"query is too long ({len(query)} > {max_chars} characters)")
     try:
-        return prepareQuery(query)
+        parsed = prepareQuery(query)
     except Exception as query_exc:  # noqa: BLE001 - rdflib raises several exception types
         try:
             parseUpdate(query)
         except Exception:  # noqa: BLE001 - not an Update either: report the query parse error
             raise InvalidSparqlError(f"SPARQL syntax error: {_describe(query_exc)}") from query_exc
         raise InvalidSparqlError("SPARQL Update is not allowed (read-only endpoint)") from None
+    if _uses_service(parsed.algebra):
+        # SERVICE makes the triplestore itself fetch an arbitrary URL (SSRF risk).
+        raise InvalidSparqlError("SERVICE (federated query) is not allowed")
+    return parsed
+
+
+def _uses_service(algebra: CompValue) -> bool:
+    """True if a SERVICE clause appears anywhere, incl. OPTIONAL, UNION or FILTER EXISTS."""
+    stack: list[object] = [algebra]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, CompValue):
+            if node.name == "ServiceGraphPattern":
+                return True
+            stack.extend(node.values())
+        elif isinstance(node, list | tuple):
+            stack.extend(node)
+    return False
 
 
 def _describe(exc: Exception) -> str:
@@ -57,7 +76,8 @@ def _describe(exc: Exception) -> str:
 def inspect_query(query: str, *, max_chars: int = DEFAULT_MAX_CHARS) -> QueryForm:
     """Validate a read query and return its form.
 
-    Raises ``InvalidSparqlError`` when the query is empty, too long, unparsable or an Update.
+    Raises ``InvalidSparqlError`` when the query is empty, too long, unparsable, an Update,
+    or uses SERVICE.
     """
     parsed = _parse(query, max_chars=max_chars)
     form = _ALGEBRA_FORMS.get(parsed.algebra.name)

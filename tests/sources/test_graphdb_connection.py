@@ -6,7 +6,7 @@ import httpx
 import respx
 from rdflib.plugins.sparql import prepareQuery
 
-from app.sparql.graphdb import (
+from app.sources.graphdb.connection import (
     ASK_NONEMPTY,
     ASK_UU_PDP,
     COUNT_TRIPLES,
