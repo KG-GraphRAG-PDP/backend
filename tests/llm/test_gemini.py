@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import pytest
+from google.genai.errors import ClientError
 from langchain_core.messages import AIMessage, HumanMessage
+from pydantic import SecretStr
 
 from app.core.config import GeminiSettings, Settings
 from app.core.errors import LLMError
-from app.llm.gemini import ainvoke_text, build_chat_model, message_text
+from app.llm.gemini import GeminiFallback, ainvoke_text, build_chat_model, message_text
 from tests.fakes import ScriptedChatModel
 
 
@@ -55,6 +57,56 @@ def test_blank_env_values_mean_unset(monkeypatch):
     cfg = Settings(_env_file=None).gemini
     assert cfg.api_key is None and cfg.temperature is None
     assert cfg.model_for("sparql") == cfg.model
+
+
+def test_build_reads_ordered_fallbacks_from_env_and_deduplicates(monkeypatch):
+    monkeypatch.setenv("GEMINI__FALLBACK_MODELS", '["gemini-b", "models/gemini-a", "gemini-b"]')
+    cfg = Settings(_env_file=None)
+    cfg.gemini.api_key = SecretStr("key")
+    cfg.gemini.model = "gemini-a"
+    pool = build_chat_model(cfg, "planner")
+
+    assert isinstance(pool, GeminiFallback)
+    names = [model.model.removeprefix("models/") for model in pool.models]
+    assert names == ["gemini-a", "gemini-b"]
+
+
+async def test_rate_limit_falls_back_through_wrapped_provider_error():
+    error = RuntimeError("provider error")
+    error.__cause__ = ClientError(429, {"error": {"status": "RESOURCE_EXHAUSTED"}})
+    primary = ScriptedChatModel(responses=[error])
+    backup = ScriptedChatModel(responses=["ok"])
+
+    text = await ainvoke_text(
+        GeminiFallback((primary, backup)), [HumanMessage("hi")], purpose="test fallback"
+    )
+
+    assert text == "ok"
+    assert len(primary.calls) == len(backup.calls) == 1
+
+
+async def test_non_rate_limit_does_not_use_backup():
+    primary = ScriptedChatModel(responses=[ClientError(403, {"error": {"status": "DENIED"}})])
+    backup = ScriptedChatModel(responses=["ok"])
+    with pytest.raises(LLMError, match="ClientError"):
+        await ainvoke_text(
+            GeminiFallback((primary, backup)), [HumanMessage("hi")], purpose="test fallback"
+        )
+    assert not backup.calls
+
+
+async def test_fallback_exhaustion_attempts_each_model_once():
+    primary = ScriptedChatModel(
+        model="gemini-a", responses=[ClientError(429, {"error": {"status": "RESOURCE_EXHAUSTED"}})]
+    )
+    backup = ScriptedChatModel(
+        model="gemini-b", responses=[ClientError(429, {"error": {"status": "RESOURCE_EXHAUSTED"}})]
+    )
+    with pytest.raises(LLMError, match=r"rate limit \(429\) on gemini-a, gemini-b"):
+        await ainvoke_text(
+            GeminiFallback((primary, backup)), [HumanMessage("hi")], purpose="test fallback"
+        )
+    assert len(primary.calls) == len(backup.calls) == 1
 
 
 async def test_ainvoke_text_wraps_errors_and_empty_replies():

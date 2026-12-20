@@ -9,7 +9,6 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from langchain_core.language_models import BaseChatModel
 
 from app.api.error_handlers import register_error_handlers
 from app.api.middleware import RequestIdMiddleware
@@ -17,7 +16,7 @@ from app.api.routers import entities, health, query, sparql
 from app.core.config import LLMRole, Settings, get_settings
 from app.core.errors import LLMError
 from app.core.logging import configure_logging
-from app.llm.gemini import build_chat_model
+from app.llm.gemini import ChatModel, build_chat_model
 from app.pipeline.orchestrator import GraphRAGPipeline
 from app.pipeline.planner import LLMPlanner
 from app.pipeline.retriever import Retriever
@@ -37,7 +36,7 @@ from app.sparql.client import AsyncSparqlClient
 
 logger = logging.getLogger(__name__)
 
-LLMFactory = Callable[[LLMRole], BaseChatModel]
+LLMFactory = Callable[[LLMRole], ChatModel]
 
 
 @asynccontextmanager

@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import re
 
-from langchain_core.language_models import BaseChatModel
-
-from app.llm.gemini import ainvoke_text
+from app.llm.gemini import ChatModel, ainvoke_text_with_model
 from app.llm.prompts import SYNTHESIZER_PROMPT
 from app.pipeline.models import QueryPlan, SourceResult
 
@@ -80,24 +78,25 @@ def extract_citations(text: str, known: set[str]) -> tuple[str, list[str]]:
 
 
 class Synthesizer:
-    def __init__(self, llm: BaseChatModel, *, timeout_s: float | None = 60.0) -> None:
+    def __init__(self, llm: ChatModel, *, timeout_s: float | None = 60.0) -> None:
         self.llm = llm
         self.timeout_s = timeout_s  # whole call incl. client retries
 
     async def answer(
         self, question: str, plan: QueryPlan, results: list[SourceResult]
-    ) -> tuple[str, list[str]]:
+    ) -> tuple[str, list[str], str | None]:
         known = {item.ref_id for result in results for item in result.items}
         if not known:
             # Empty results are not an error; no LLM call needed to say so.
-            return NOT_FOUND[plan.language], []
+            return NOT_FOUND[plan.language], [], None
         messages = SYNTHESIZER_PROMPT.format_messages(
             question=question,
             language=plan.language,
             context=format_context(results),
             source_notes=format_source_notes(results),
         )
-        text = await ainvoke_text(
+        text, model = await ainvoke_text_with_model(
             self.llm, messages, purpose="answer synthesis", timeout_s=self.timeout_s
         )
-        return extract_citations(text, known)
+        cleaned, cited = extract_citations(text, known)
+        return cleaned, cited, model

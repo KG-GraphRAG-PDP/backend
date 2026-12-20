@@ -57,3 +57,4 @@ class Answer(BaseModel):
     results: list[SourceResult]
     references: list[ContextItem]  # cited items only, in citation order
     elapsed_ms: int
+    model: str | None = None

@@ -98,6 +98,7 @@ class GeminiSettings(BaseModel):
     planner_model: str | None = None
     sparql_model: str | None = None
     synthesizer_model: str | None = None
+    fallback_models: list[str] = Field(default_factory=list)
     temperature: float | None = Field(default=None, ge=0, le=2)
     # Gemini "thinking" depth. None = the model's default. Lower is faster; not every model
     # supports every level (gemini-3.8-flash rejects "minimal").

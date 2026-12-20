@@ -83,12 +83,17 @@ Then edit `.env`. The settings you usually need to change:
 | `WIKIDATA__CACHE_TTL_S` | `21600` | How long the Wikidata card stays fresh (6 hours) |
 | `GEMINI__API_KEY` | empty | **Required** for `/api/v1/query` |
 | `GEMINI__MODEL` | `gemini-3.5-flash-lite` | Model for planning, SPARQL generation and answers (`GEMINI__PLANNER_MODEL` etc. override it per step) |
+| `GEMINI__FALLBACK_MODELS` | `[]` | Ordered JSON list of backup model IDs. See `.env.example` for the demo's model order. |
 | `GEMINI__REASONING_EFFORT` | empty (model default) | `low` / `medium` / `high`; lower is faster |
 | `PIPELINE__SOURCE_TIMEOUT_S` | `45` | Time limit for SPARQL generation, fixes and GraphDB together |
 | `API__CORS_ORIGINS` | `["http://localhost:5173","http://localhost:3000"]` | Frontend origins allowed by CORS |
 | `API__API_KEY` | empty | When set, `/api/v1/sparql` requires the header `X-API-Key: <value>` |
 | `API__DIRECT_SPARQL_ENABLED` | `true` | `false` removes `/api/v1/sparql` (it then returns `404`) |
 | `SPARQL__DEFAULT_LIMIT` | `1000` | `LIMIT` added to direct SELECT queries that have none |
+
+Each Gemini step uses its configured model first. If a call hits a provider rate limit (HTTP
+429), that step tries the configured backup models in order within the same time budget.
+The query response's `model` field identifies the model that generated the answer.
 
 `.env.example` lists every variable with a short explanation. `.env` is gitignored, so keep
 your API key there and never commit it.

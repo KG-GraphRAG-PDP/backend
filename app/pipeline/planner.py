@@ -13,9 +13,7 @@ import re
 from collections.abc import Iterable
 from typing import Protocol
 
-from langchain_core.language_models import BaseChatModel
-
-from app.llm.gemini import ainvoke_structured
+from app.llm.gemini import ChatModel, ainvoke_structured
 from app.llm.prompts import PLANNER_PROMPT
 from app.pipeline.models import Language, QueryPlan, SourceTask
 
@@ -121,7 +119,7 @@ def fallback_plan(question: str) -> QueryPlan:
 class LLMPlanner:
     """Gemini planner: intent, language and one sub-question per needed source in one call."""
 
-    def __init__(self, llm: BaseChatModel, *, sources: str, timeout_s: float | None = 60.0) -> None:
+    def __init__(self, llm: ChatModel, *, sources: str, timeout_s: float | None = 60.0) -> None:
         self.llm = llm
         self.sources = sources  # SourceRegistry.descriptions()
         self.timeout_s = timeout_s

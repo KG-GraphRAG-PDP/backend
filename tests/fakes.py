@@ -19,6 +19,7 @@ class ScriptedChatModel(BaseChatModel):
     """Returns the scripted replies in order (an Exception entry is raised) and records prompts."""
 
     responses: list[Any] = Field(default_factory=list)
+    model: str | None = None
     calls: list[list[BaseMessage]] = Field(default_factory=list)
     delay_s: float = 0.0  # simulate a slow / overloaded model
 

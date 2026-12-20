@@ -93,13 +93,13 @@ class GraphRAGPipeline:
         if all(result.error for result in results):
             raise AllSourcesFailedError({r.source: r.error or "" for r in results})
 
-        text, cited = await self.synthesizer.answer(question, plan, results)
+        text, cited, model = await self.synthesizer.answer(question, plan, results)
         by_id = {item.ref_id: item for result in results for item in result.items}
         references = [by_id[ref_id] for ref_id in cited if ref_id in by_id]
         reference_list = format_references(references, self.registry, plan.language)
         if reference_list:
             text = f"{text.rstrip()}\n\n{reference_list}"
-        return self._answer(text, plan, results, references, started)
+        return self._answer(text, plan, results, references, started, model=model)
 
     @staticmethod
     def _answer(
@@ -108,6 +108,8 @@ class GraphRAGPipeline:
         results: list,
         references: list[ContextItem],
         started: float,
+        *,
+        model: str | None = None,
     ) -> Answer:
         elapsed_ms = round((time.perf_counter() - started) * 1000)
         logger.info("answer: %d reference(s), %d ms", len(references), elapsed_ms)
@@ -117,4 +119,5 @@ class GraphRAGPipeline:
             results=results,
             references=references,
             elapsed_ms=elapsed_ms,
+            model=model,
         )

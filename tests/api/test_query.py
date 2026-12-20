@@ -7,9 +7,11 @@ import httpx
 import pytest
 import respx
 from fastapi.testclient import TestClient
+from google.genai.errors import ClientError
 
 from app.api.deps import get_pipeline
 from app.core.errors import AllSourcesFailedError, LLMError
+from app.llm.gemini import GeminiFallback
 from app.main import create_app
 from app.sources.graphdb.connection import (
     ASK_NONEMPTY,
@@ -102,6 +104,28 @@ def test_query_end_to_end(gdb):
     assert response.headers["x-request-id"]
     assert QUESTION in llms["sparql"].prompt_text()
     assert QUESTION in llms["planner"].prompt_text()
+
+
+def test_query_switches_models_after_rate_limit_in_each_stage(gdb):
+    def models_for(reply: str) -> GeminiFallback:
+        quota = ClientError(429, {"error": {"status": "RESOURCE_EXHAUSTED"}})
+        primary = ScriptedChatModel(model="gemini-primary", responses=[quota])
+        backup = ScriptedChatModel(model="models/gemini-backup", responses=[reply])
+        return GeminiFallback((primary, backup))
+
+    llms = {
+        "planner": models_for(GRAPHDB_PLAN),
+        "sparql": models_for(VALID),
+        "synthesizer": models_for("Jawaban dari graf [G1]."),
+    }
+    app = create_app(make_settings(), llm_factory=lambda role: llms[role])
+    with TestClient(app) as client:
+        response = client.post("/api/v1/query", json={"query": QUESTION})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["model"] == "gemini-backup"
+    assert response.json()["references"][0]["ref_id"] == "G1"
+    assert all(len(model.calls) == 1 for pool in llms.values() for model in pool.models)
 
 
 def test_mixed_question_uses_graphdb_and_wikidata(gdb):

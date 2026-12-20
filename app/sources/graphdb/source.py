@@ -7,11 +7,10 @@ import logging
 import time
 from collections.abc import Mapping
 
-from langchain_core.language_models import BaseChatModel
 from rdflib import Graph
 
 from app.core.errors import InvalidSparqlError, LLMError, SparqlError, SparqlQueryRejectedError
-from app.llm.gemini import ainvoke_text
+from app.llm.gemini import ChatModel, ainvoke_text
 from app.pipeline.models import ContextItem, SourceResult, SourceTask
 from app.sources.graphdb.prompts import (
     FEW_SHOT_TEXT,
@@ -52,7 +51,7 @@ class GraphDBSource:
     def __init__(
         self,
         client: AsyncSparqlClient,
-        llm: BaseChatModel,
+        llm: ChatModel,
         *,
         schema_query: str,
         max_rows: int = 100,

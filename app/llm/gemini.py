@@ -6,6 +6,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any, TypeVar
 
 from langchain_core.language_models import BaseChatModel
@@ -21,22 +22,36 @@ logger = logging.getLogger(__name__)
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
 
-def build_chat_model(settings: Settings, role: LLMRole) -> ChatGoogleGenerativeAI:
+@dataclass(frozen=True, slots=True)
+class GeminiFallback:
+    models: tuple[BaseChatModel, ...]
+
+
+ChatModel = BaseChatModel | GeminiFallback
+
+
+def build_chat_model(settings: Settings, role: LLMRole) -> ChatModel:
     cfg = settings.gemini
     if cfg.api_key is None or not cfg.api_key.get_secret_value():
         raise LLMError("GEMINI__API_KEY is not set")
-    model = cfg.model_for(role)
+    model = (cfg.model_for(role) or "").strip().removeprefix("models/")
     if not model:
         raise LLMError(f"GEMINI__MODEL is not set (no model for the {role} step)")
-    return ChatGoogleGenerativeAI(
-        model=model,
-        google_api_key=cfg.api_key,
-        # Passed explicitly: None means "Gemini's own default", not LangChain's 0.7.
-        temperature=cfg.temperature,
-        reasoning_effort=cfg.reasoning_effort,
-        timeout=cfg.timeout_s,
-        max_retries=cfg.max_retries,
+    backups = (name.strip().removeprefix("models/") for name in cfg.fallback_models)
+    names = dict.fromkeys((model, *filter(None, backups)))
+    models = tuple(
+        ChatGoogleGenerativeAI(
+            model=name,
+            google_api_key=cfg.api_key,
+            # Passed explicitly: None means "Gemini's own default", not LangChain's 0.7.
+            temperature=cfg.temperature,
+            reasoning_effort=cfg.reasoning_effort,
+            timeout=cfg.timeout_s,
+            max_retries=cfg.max_retries,
+        )
+        for name in names
     )
+    return models[0] if len(models) == 1 else GeminiFallback(models)
 
 
 def message_text(message: Any) -> str:
@@ -55,47 +70,105 @@ def message_text(message: Any) -> str:
     return str(content)
 
 
+def _is_rate_limited(exc: BaseException) -> bool:
+    # LangChain wraps the provider error and retains it as the cause.
+    error: BaseException | None = exc
+    while error is not None:
+        if (
+            getattr(error, "code", None) == 429
+            or getattr(error, "status_code", None) == 429
+            or getattr(error, "status", None) == "RESOURCE_EXHAUSTED"
+            or getattr(getattr(error, "response", None), "status_code", None) == 429
+        ):
+            return True
+        error = error.__cause__
+    return False
+
+
+async def _invoke(
+    llm: ChatModel,
+    messages: Sequence[BaseMessage],
+    *,
+    purpose: str,
+    timeout_s: float | None,
+    schema: type[BaseModel] | None = None,
+) -> tuple[Any, str | None]:
+    """Try the configured models in order on rate limits under one shared deadline."""
+    candidates = llm.models if isinstance(llm, GeminiFallback) else (llm,)
+    started = time.perf_counter()
+    limited_models: list[str] = []
+    for candidate in candidates:
+        configured_model = getattr(candidate, "model", None)
+        model = configured_model or candidate._llm_type
+        try:
+            runner = (
+                candidate.with_structured_output(schema, include_raw=True) if schema else candidate
+            )
+        except NotImplementedError as exc:
+            raise LLMError(f"{purpose}: {model} does not support structured output") from exc
+        remaining = None if timeout_s is None else timeout_s - (time.perf_counter() - started)
+        try:
+            response = await asyncio.wait_for(runner.ainvoke(list(messages)), timeout=remaining)
+        except TimeoutError as exc:
+            duration = f" within {timeout_s:.0f}s" if timeout_s is not None else ""
+            raise LLMError(
+                f"{purpose}: {model} did not respond{duration} "
+                "(the model may be overloaded; try again or set GEMINI__REASONING_EFFORT=low)"
+            ) from exc
+        except Exception as exc:  # noqa: BLE001 - provider SDKs raise many unrelated types
+            if not _is_rate_limited(exc):
+                raise LLMError(f"{purpose}: {model}: {type(exc).__name__}: {exc}") from exc
+            limited_models.append(model)
+            if len(limited_models) == len(candidates):
+                names = ", ".join(limited_models)
+                raise LLMError(f"{purpose}: Gemini rate limit (429) on {names}") from exc
+            logger.warning(
+                "LLM %s (%s) hit rate limit (429), trying the next model", purpose, model
+            )
+            continue
+
+        raw = response.get("raw") if isinstance(response, dict) else response
+        usage = getattr(raw, "usage_metadata", None) or {}
+        logger.info(
+            "LLM %s (%s) answered in %.0f ms, tokens in=%s out=%s",
+            purpose,
+            model,
+            (time.perf_counter() - started) * 1000,
+            usage.get("input_tokens"),
+            usage.get("output_tokens"),
+        )
+        return response, configured_model.removeprefix("models/") if configured_model else None
+
+    raise LLMError(f"{purpose}: no Gemini models configured")
+
+
+async def ainvoke_text_with_model(
+    llm: ChatModel,
+    messages: Sequence[BaseMessage],
+    *,
+    purpose: str,
+    timeout_s: float | None = None,
+) -> tuple[str, str | None]:
+    response, model = await _invoke(llm, messages, purpose=purpose, timeout_s=timeout_s)
+    text = message_text(response).strip()
+    if not text:
+        raise LLMError(f"{purpose}: {model or 'model'} returned an empty response")
+    return text, model
+
+
 async def ainvoke_text(
-    llm: BaseChatModel,
+    llm: ChatModel,
     messages: Sequence[BaseMessage],
     *,
     purpose: str,
     timeout_s: float | None = None,
 ) -> str:
-    """Call the model and return its text; any failure becomes ``LLMError``.
-
-    ``timeout_s`` bounds the whole call, including the client's own retries, so a slow or
-    overloaded model surfaces as a clear error instead of an opaque outer timeout.
-    """
-    model = getattr(llm, "model", None) or getattr(llm, "_llm_type", "model")
-    started = time.perf_counter()
-    try:
-        response = await asyncio.wait_for(llm.ainvoke(list(messages)), timeout=timeout_s)
-    except TimeoutError as exc:
-        raise LLMError(
-            f"{purpose}: {model} did not respond within {timeout_s:.0f}s "
-            "(the model may be overloaded; try again or set GEMINI__REASONING_EFFORT=low)"
-        ) from exc
-    except Exception as exc:  # noqa: BLE001 - provider SDKs raise many unrelated types
-        raise LLMError(f"{purpose}: {model}: {type(exc).__name__}: {exc}") from exc
-    elapsed_ms = (time.perf_counter() - started) * 1000
-    usage = getattr(response, "usage_metadata", None) or {}
-    logger.info(
-        "LLM %s (%s) answered in %.0f ms, tokens in=%s out=%s",
-        purpose,
-        model,
-        elapsed_ms,
-        usage.get("input_tokens"),
-        usage.get("output_tokens"),
-    )
-    text = message_text(response).strip()
-    if not text:
-        raise LLMError(f"{purpose}: {model} returned an empty response")
+    text, _ = await ainvoke_text_with_model(llm, messages, purpose=purpose, timeout_s=timeout_s)
     return text
 
 
 async def ainvoke_structured(
-    llm: BaseChatModel,
+    llm: ChatModel,
     schema: type[ModelT],
     messages: Sequence[BaseMessage],
     *,
@@ -107,30 +180,8 @@ async def ainvoke_structured(
     Returns ``(parsed, None)``, or ``(None, reason)`` when the model answered but the output
     does not fit ``schema``, so callers can fall back. A failed call raises ``LLMError``.
     """
-    model = getattr(llm, "model", None) or getattr(llm, "_llm_type", "model")
-    try:
-        structured = llm.with_structured_output(schema, include_raw=True)
-    except NotImplementedError as exc:
-        raise LLMError(f"{purpose}: {model} does not support structured output") from exc
-    started = time.perf_counter()
-    try:
-        output = await asyncio.wait_for(structured.ainvoke(list(messages)), timeout=timeout_s)
-    except TimeoutError as exc:
-        raise LLMError(
-            f"{purpose}: {model} did not respond within {timeout_s:.0f}s "
-            "(the model may be overloaded; try again or set GEMINI__REASONING_EFFORT=low)"
-        ) from exc
-    except Exception as exc:  # noqa: BLE001 - provider SDKs raise many unrelated types
-        raise LLMError(f"{purpose}: {model}: {type(exc).__name__}: {exc}") from exc
-    raw = output.get("raw") if isinstance(output, dict) else None
-    usage = getattr(raw, "usage_metadata", None) or {}
-    logger.info(
-        "LLM %s (%s) answered in %.0f ms, tokens in=%s out=%s",
-        purpose,
-        model,
-        (time.perf_counter() - started) * 1000,
-        usage.get("input_tokens"),
-        usage.get("output_tokens"),
+    output, _ = await _invoke(
+        llm, messages, purpose=purpose, timeout_s=timeout_s, schema=schema
     )
     parsed = output.get("parsed") if isinstance(output, dict) else output
     if isinstance(parsed, schema):

@@ -66,7 +66,7 @@ class QueryResponse(BaseModel):
                 )
                 for r in answer.results
             ],
-            model=model,
+            model=answer.model or model,
             elapsed_ms=answer.elapsed_ms,
         )
 
