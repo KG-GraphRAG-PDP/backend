@@ -42,6 +42,7 @@ class ContextItem(BaseModel):
 class SourceResult(BaseModel):
     source: str
     sparql: str | None = None
+    supporting_sparql: str | None = None
     items: list[ContextItem] = Field(default_factory=list)
     rows: list[dict[str, str]] = Field(default_factory=list)
     error: str | None = None

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import Mapping
 
@@ -33,6 +34,9 @@ logger = logging.getLogger(__name__)
 URI_VARS = ("ketentuan", "bagian", "norma", "konsep", "sumber", "sanksi")
 LABEL_VARS = ("label", "istilah", "larangan", "sanksi")
 MAX_CELL_CHARS = 2_000
+_PROVISION_IRI = re.compile(
+    rf"{re.escape(LAW_IRI)}/pasal/[0-9]+(?:/(?:ayat|huruf|angka)/[0-9a-z]+)*"
+)
 
 DESCRIPTION = (
     "The full text and structure of UU 27/2022: chapters, articles (Pasal), paragraphs (ayat), "
@@ -108,6 +112,7 @@ class GraphDBSource:
             rows = rows[: self.max_rows]
             result.sparql = query
             result.fix_attempts = attempts
+            await self._complete_provision_lists(rows, result, started)
             result.rows = rows_to_strings(rows)
             result.items = [self.row_to_item(row) for row in rows]
         result.elapsed_ms = round((time.perf_counter() - started) * 1000)
@@ -118,6 +123,61 @@ class GraphDBSource:
             result.elapsed_ms,
         )
         return result
+
+    async def _complete_provision_lists(
+        self, rows: list[dict[str, Term]], result: SourceResult, started: float
+    ) -> None:
+        """Read the lettered or numbered items following a retrieved statutory lead-in."""
+        remaining_rows = self.max_rows - len(rows)
+        if remaining_rows <= 0:
+            return
+
+        provisions: set[str] = set()
+        lead_ins: set[str] = set()
+        for row in rows:
+            provision, text = row.get("ketentuan"), row.get("teks")
+            if not (
+                provision
+                and provision.type == "uri"
+                and _PROVISION_IRI.fullmatch(provision.value)
+                and text
+                and text.type == "literal"
+                and text.value.strip()
+            ):
+                continue
+            provisions.add(provision.value)
+            if text.value.rstrip().endswith(":"):
+                lead_ins.add(provision.value)
+        if not lead_ins:
+            return
+
+        # The IRI pattern above restricts both VALUES lists to local statutory subdivisions.
+        parents = " ".join(f"<{uri}>" for uri in sorted(lead_ins))
+        existing = " ".join(f"<{uri}>" for uri in sorted(provisions))
+        query = add_missing_prefixes(
+            f"""\
+SELECT DISTINCT ?induk ?ketentuan ?label ?teks ?urutan WHERE {{
+  VALUES ?induk {{ {parents} }}
+  ?induk uu:has_part ?ketentuan .
+  ?ketentuan a ?jenis ; uu:teks ?teks .
+  VALUES ?jenis {{ uu:Huruf uu:Angka }}
+  MINUS {{ VALUES ?ketentuan {{ {existing} }} }}
+  OPTIONAL {{ ?ketentuan rdfs:label ?label }}
+  OPTIONAL {{ ?ketentuan uu:urutan ?urutan }}
+}}
+ORDER BY ?induk ?urutan ?ketentuan
+LIMIT {remaining_rows}"""
+        )
+        result.supporting_sparql = query
+        remaining_time = self.time_budget_s - (time.perf_counter() - started)
+        try:
+            async with asyncio.timeout(min(2.0, remaining_time)):
+                children = await self.client.select(query)
+        except (TimeoutError, SparqlError) as exc:
+            logger.warning("graphdb list retrieval failed: %s", exc or type(exc).__name__)
+            result.warning = "Rincian huruf atau angka tidak berhasil diambil dari GraphDB."
+        else:
+            rows.extend(children[:remaining_rows])
 
     async def _generate_and_run(
         self, question: str, schema: str, result: SourceResult

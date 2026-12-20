@@ -8,6 +8,7 @@ import pytest
 import respx
 from fastapi.testclient import TestClient
 from google.genai.errors import ClientError
+from rdflib import Graph
 
 from app.api.deps import get_pipeline
 from app.core.errors import AllSourcesFailedError, LLMError
@@ -104,6 +105,55 @@ def test_query_end_to_end(gdb):
     assert response.headers["x-request-id"]
     assert QUESTION in llms["sparql"].prompt_text()
     assert QUESTION in llms["planner"].prompt_text()
+
+
+def test_query_completes_a_notice_recipient_list(gdb):
+    question = "Kepada siapa pemberitahuan kebocoran data dikirim?"
+    ayat = "https://example.org/uu/data/2022/27/pasal/46/ayat/1"
+    graph = Graph().parse(
+        data=f"""
+        @prefix uu: <https://example.org/uu/ontology#> .
+        <{ayat}> uu:teks "Pemberitahuan dikirim kepada:"@id ;
+            uu:has_part <{ayat}/huruf/a>, <{ayat}/huruf/b> .
+        <{ayat}/huruf/a> a uu:Huruf ; uu:teks "Subjek Data Pribadi"@id ; uu:urutan 1 .
+        <{ayat}/huruf/b> a uu:Huruf ; uu:teks "lembaga"@id ; uu:urutan 2 .
+        """,
+        format="turtle",
+    )
+    # The generated query already finds one recipient, so only the other should be added.
+    generated = f"""SELECT ?ketentuan ?teks WHERE {{
+      VALUES ?ketentuan {{ <{ayat}> <{ayat}/huruf/a> }}
+      ?ketentuan uu:teks ?teks .
+    }} ORDER BY ?ketentuan"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        query = parse_qs(request.content.decode())["query"][0]
+        if query in (ASK_NONEMPTY, ASK_UU_PDP, COUNT_TRIPLES, ONTOLOGY_QUERY):
+            return graphdb_handler(request)
+        return httpx.Response(200, content=graph.query(query).serialize(format="json"))
+
+    gdb.post(ENDPOINT).mock(side_effect=handler)
+    app, llms = app_with_llms(
+        [generated],
+        ["Pemberitahuan dikirim kepada Subjek Data Pribadi [G2] dan lembaga [G3]."],
+        planner=[plan_json("norm_lookup", "id", ("graphdb", question))],
+    )
+    with TestClient(app) as client:
+        response = client.post("/api/v1/query", json={"query": question})
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    [source] = body["sources"]
+    assert source["warning"] is None
+    assert "uu:has_part" in source["supporting_sparql"]
+    assert [row["ketentuan"] for row in source["rows"]] == [
+        ayat, f"{ayat}/huruf/a", f"{ayat}/huruf/b"
+    ]
+    assert source["rows"][-1]["induk"] == ayat
+    assert [ref["uri"] for ref in body["references"]] == [f"{ayat}/huruf/a", f"{ayat}/huruf/b"]
+    prompt = llms["synthesizer"].prompt_text()
+    assert "teks: Subjek Data Pribadi" in prompt
+    assert "teks: lembaga" in prompt
 
 
 def test_query_switches_models_after_rate_limit_in_each_stage(gdb):

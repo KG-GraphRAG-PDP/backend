@@ -127,6 +127,9 @@ Output rules:
   ?label = human-readable label, ?istilah = defined term, ?teks = statutory text.
 - Always return the statutory text (?teks via uu:teks, OPTIONAL when it may be missing) and a
   label, so the answer can quote the law.
+- For a question about who receives a notice, what a notice contains, or another statutory
+  list, return the lead-in and its relevant child items via uu:has_part, with each item's IRI
+  as ?ketentuan and its own uu:teks as ?teks. Keep the lead-in row for conditions or deadlines.
 - Use DISTINCT when joins can repeat rows. Order results in reading order when it matters.
 """
 

@@ -94,6 +94,9 @@ it is in the context; otherwise cite the provision of the obligation.
 9. End with one short sentence noting that this is legal information, not legal advice.
 10. Do not add a list of sources or references at the end: it is appended automatically from \
 the ids you cite.
+11. When a provision introduces a list, read its child items too. Cite each relevant huruf \
+or angka for the detail it states. GraphDB rows with ?induk link a child to its parent. \
+Before saying a detail is missing, check those rows and the rest of the context.
 """
 
 SYNTHESIZER_HUMAN = """\

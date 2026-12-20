@@ -28,6 +28,7 @@ class ReferenceOut(BaseModel):
 class SourceOut(BaseModel):
     name: str
     sparql: str | None = None
+    supporting_sparql: str | None = None
     row_count: int
     rows: list[dict[str, str]] = Field(default_factory=list)
     error: str | None = None
@@ -58,6 +59,7 @@ class QueryResponse(BaseModel):
                 SourceOut(
                     name=r.source,
                     sparql=r.sparql,
+                    supporting_sparql=r.supporting_sparql,
                     row_count=len(r.rows),
                     rows=r.rows if include_rows else [],
                     error=r.error,
